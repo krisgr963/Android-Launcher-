@@ -62,6 +62,38 @@ enum class GestureAction {
     NONE
 }
 
+enum class FolderStyle {
+    GRID,
+    STACK,
+    FAN,
+    CIRCLE
+}
+
+enum class FolderTint {
+    DEFAULT,
+    PRIMARY,
+    SLATE,
+    EMERALD,
+    AMBER,
+    ROSE,
+    INDIGO
+}
+
+enum class PageTransitionStyle {
+    SLIDE,
+    FADE,
+    DEPTH,
+    ZOOM
+}
+
+enum class WebSearchEngine {
+    GOOGLE,
+    DUCKDUCKGO,
+    BRAVE,
+    BING,
+    STARTPAGE
+}
+
 data class IconPackInfo(
     val packageName: String,
     val label: String
@@ -141,7 +173,11 @@ sealed interface HomeItem {
         override val pageId: Long?,
         override val cellIndex: Int,
         val title: String,
-        val apps: List<AppInfo>
+        val apps: List<AppInfo>,
+        val style: FolderStyle = FolderStyle.GRID,
+        val tint: FolderTint = FolderTint.DEFAULT,
+        val isCoverMode: Boolean = false,
+        val isPinnedInSearch: Boolean = false
     ) : HomeItem
 
     data class Widget(
@@ -162,6 +198,7 @@ data class LauncherSettings(
     val rows: Int = 5,
     val drawerColumns: Int = 4,
     val dockSize: Int = 5,
+    val dockPages: Int = 1,
     val showLabels: Boolean = true,
     val iconScale: Float = 1.0f,
     val iconShape: IconShapeStyle = IconShapeStyle.ROUNDED_SQUARE,
@@ -176,7 +213,10 @@ data class LauncherSettings(
     val customWallpaperPath: String? = null,
     val customWallpaperVersion: Long = 0L,
     val searchBarPosition: SearchBarPosition = SearchBarPosition.BOTH,
+    val webSearchEngine: WebSearchEngine = WebSearchEngine.GOOGLE,
+    val pageTransitionStyle: PageTransitionStyle = PageTransitionStyle.SLIDE,
     val drawerSortOrder: DrawerSortOrder = DrawerSortOrder.ALPHABETICAL,
+    val showDrawerRecents: Boolean = true,
     val compactMode: Boolean = true,
     val onboardingCompleted: Boolean = false,
     val iconPackPackage: String? = null,
@@ -303,6 +343,8 @@ data class UniversalSearchState(
     val mathResult: MathEvalResult? = null,
     val offlineIntent: OfflineIntentMatch? = null,
     val commands: List<SystemCommandMatch> = emptyList(),
+    val pinnedFolders: List<HomeItem.Folder> = emptyList(),
+    val pinnedApps: List<AppInfo> = emptyList(),
     val apps: List<AppInfo> = emptyList(),
     val shortcuts: List<AppShortcutMatch> = emptyList(),
     val folders: List<HomeItem.Folder> = emptyList(),

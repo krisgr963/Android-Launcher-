@@ -23,6 +23,8 @@ import com.example.model.BadgeStyle
 import com.example.model.DashboardData
 import com.example.model.DrawerSortOrder
 import com.example.model.DrawerTab
+import com.example.model.FolderStyle
+import com.example.model.FolderTint
 import com.example.model.GestureAction
 import com.example.model.GridGeometry
 import com.example.model.HomeItem
@@ -31,11 +33,13 @@ import com.example.model.IconPackInfo
 import com.example.model.IconShapeStyle
 import com.example.model.LauncherPage
 import com.example.model.LauncherSettings
+import com.example.model.PageTransitionStyle
 import com.example.model.ProfileStatus
 import com.example.model.QuickChecklistItem
 import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
+import com.example.model.WebSearchEngine
 import com.example.model.WidgetPlacement
 import com.example.util.IconCache
 import com.example.util.NotificationBadgeStore
@@ -154,13 +158,19 @@ class LauncherRepository(
                     val folder = folderById[folderId] ?: return@mapNotNull null
                     val members = folderMembersById[folderId].orEmpty()
                     if (members.isEmpty()) return@mapNotNull null
+                    val parsedStyle = FolderStyle.entries.firstOrNull { it.name == folder.style } ?: FolderStyle.GRID
+                    val parsedTint = FolderTint.entries.firstOrNull { it.name == folder.tint } ?: FolderTint.DEFAULT
                     HomeItem.Folder(
                         id = folder.id,
                         isDock = entity.isDock,
                         pageId = entity.pageId,
                         cellIndex = entity.cellIndex,
                         title = folder.title,
-                        apps = members
+                        apps = members,
+                        style = parsedStyle,
+                        tint = parsedTint,
+                        isCoverMode = folder.isCoverMode,
+                        isPinnedInSearch = folder.isPinnedInSearch
                     )
                 }
                 HomeItemEntity.TYPE_WIDGET -> {
@@ -312,6 +322,20 @@ class LauncherRepository(
 
     suspend fun toggleAppInDrawerTab(tabId: Long, componentKey: String) {
         dao.toggleAppInDrawerTab(tabId, componentKey)
+    }
+
+    suspend fun bulkAddAppsToTab(tabId: Long, componentKeys: List<String>) {
+        dao.bulkInsertAppsToTab(tabId, componentKeys)
+    }
+
+    suspend fun bulkHideApps(componentKeys: List<String>, isHidden: Boolean = true) {
+        dao.bulkSetHidden(componentKeys, isHidden)
+    }
+
+    suspend fun bulkAddAppsToHome(apps: List<AppInfo>, preferredPageId: Long?) {
+        for (app in apps) {
+            addAppToHome(app, preferredPageId)
+        }
     }
 
     suspend fun resetLayout() {
@@ -607,6 +631,26 @@ class LauncherRepository(
         dao.renameFolder(folderId, newTitle.trim().ifEmpty { "Folder" })
     }
 
+    suspend fun updateFolderAppearance(
+        folderId: Long,
+        style: FolderStyle,
+        tint: FolderTint,
+        isCoverMode: Boolean,
+        isPinnedInSearch: Boolean
+    ) {
+        dao.updateFolderAppearance(
+            folderId = folderId,
+            style = style.name,
+            tint = tint.name,
+            isCoverMode = isCoverMode,
+            isPinnedInSearch = isPinnedInSearch
+        )
+    }
+
+    suspend fun reorderFolderItems(folderId: Long, orderedComponentKeys: List<String>) {
+        dao.reorderFolderItems(folderId, orderedComponentKeys)
+    }
+
     suspend fun dissolveFolder(folderId: Long) {
         val settings = settingsStore.settings.first()
         dao.dissolveFolder(folderId, settings.columns, settings.rows)
@@ -646,6 +690,7 @@ class LauncherRepository(
     suspend fun setRows(rows: Int) = settingsStore.updateRows(rows)
     suspend fun setDrawerColumns(columns: Int) = settingsStore.updateDrawerColumns(columns)
     suspend fun setDockSize(size: Int) = settingsStore.updateDockSize(size)
+    suspend fun setDockPages(pages: Int) = settingsStore.updateDockPages(pages)
     suspend fun setShowLabels(show: Boolean) = settingsStore.updateShowLabels(show)
     suspend fun setIconScale(scale: Float) = settingsStore.updateIconScale(scale)
     suspend fun setIconShape(shape: IconShapeStyle) = settingsStore.updateIconShape(shape)
@@ -662,8 +707,14 @@ class LauncherRepository(
         settingsStore.updateCustomWallpaper(path, version)
     suspend fun setSearchBarPosition(position: SearchBarPosition) =
         settingsStore.updateSearchBarPosition(position)
+    suspend fun setWebSearchEngine(engine: WebSearchEngine) =
+        settingsStore.updateWebSearchEngine(engine)
+    suspend fun setPageTransitionStyle(style: PageTransitionStyle) =
+        settingsStore.updatePageTransitionStyle(style)
     suspend fun setDrawerSortOrder(order: DrawerSortOrder) =
         settingsStore.updateDrawerSortOrder(order)
+    suspend fun setShowDrawerRecents(show: Boolean) =
+        settingsStore.updateShowDrawerRecents(show)
     suspend fun setCompactMode(enabled: Boolean) = settingsStore.updateCompactMode(enabled)
     suspend fun setOnboardingCompleted(completed: Boolean) =
         settingsStore.updateOnboardingCompleted(completed)

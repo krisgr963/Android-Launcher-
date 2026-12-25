@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -54,6 +55,7 @@ import com.example.model.GestureAction
 import com.example.model.LauncherUiState
 import com.example.model.OfflineIntentMatch
 import com.example.model.OfflineIntentType
+import com.example.model.PageTransitionStyle
 import com.example.model.PendingWidgetSelection
 import com.example.model.SearchBarPosition
 import com.example.model.SystemCommandType
@@ -91,6 +93,7 @@ import com.example.util.WidgetHostManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
+import kotlin.math.abs
 
 private enum class SearchBarAnchor {
     TOP, BOTTOM
@@ -312,7 +315,11 @@ fun LauncherScreen(
             else -> {
                 val launched = viewModel.launchTopSearchMatch()
                 if (!launched && uiState.searchQuery.isNotBlank()) {
-                    LauncherIntents.openWebSearch(context, uiState.searchQuery)
+                    LauncherIntents.openWebSearch(
+                        context,
+                        uiState.searchQuery,
+                        uiState.settings.webSearchEngine
+                    )
                 }
             }
         }
@@ -403,6 +410,7 @@ fun LauncherScreen(
                     isContactsPermissionGranted = uiState.isContactsPermissionGranted,
                     isDarkMode = isDark,
                     is24HourClock = uiState.settings.is24HourClock,
+                    webSearchEngine = uiState.settings.webSearchEngine,
                     onSearchFocused = { activeSearchAnchor = SearchBarAnchor.TOP },
                     onSearchQueryChange = viewModel::onSearchQueryChange,
                     onClearSearch = viewModel::clearSearch,
@@ -432,7 +440,7 @@ fun LauncherScreen(
                     },
                     onRequestContactsPermission = onRequestContactsPermission,
                     onWebSearch = { q ->
-                        LauncherIntents.openWebSearch(context, q)
+                        LauncherIntents.openWebSearch(context, q, uiState.settings.webSearchEngine)
                         viewModel.clearSearch()
                     },
                     onToggleTheme = viewModel::toggleDarkMode,
@@ -453,60 +461,103 @@ fun LauncherScreen(
                         .fillMaxWidth()
                         .weight(1f)
                 ) { pagerIndex ->
-                    if (hasDashboard && pagerIndex == 0) {
-                        DashboardPage(
-                            dashboardData = uiState.dashboardData,
-                            deviceStatus = uiState.deviceStatus,
-                            compactMode = compactMode,
-                            isOrganizingNotes = uiState.isOrganizingNotes,
-                            notesAiResult = uiState.notesAiResult,
-                            onNoteChange = viewModel::updateDashboardNote,
-                            onOrganizeNotes = viewModel::organizeNotesIntoChecklist,
-                            onClearNotesAiResult = viewModel::clearNotesAiResult,
-                            onAddChecklistItem = viewModel::addDashboardChecklistItem,
-                            onToggleChecklistItem = viewModel::toggleDashboardChecklistItem,
-                            onDeleteChecklistItem = viewModel::deleteDashboardChecklistItem,
-                            onBatteryClick = { LauncherIntents.openBatterySettings(context) },
-                            onStorageClick = { LauncherIntents.openDeviceSettings(context) },
-                            onWifiClick = { LauncherIntents.openWifiSettings(context) }
-                        )
-                    } else {
-                        val homeIndex = pagerIndex - dashboardOffset
-                        val page = uiState.pages.getOrNull(homeIndex)
-                        if (page != null) {
-                            HomePageGrid(
-                                pageId = page.id,
-                                isCurrentPage = pagerIndex == pagerState.currentPage,
-                                columns = uiState.settings.columns,
-                                rows = uiState.settings.rows,
-                                showLabels = uiState.settings.showLabels,
-                                iconScale = uiState.settings.iconScale,
+                    val transitionStyle = uiState.settings.pageTransitionStyle
+                    val pageModifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            val pageOffset = (
+                                (pagerState.currentPage - pagerIndex) +
+                                    pagerState.currentPageOffsetFraction
+                                ).coerceIn(-1f, 1f)
+                            val absOffset = abs(pageOffset)
+                            when (transitionStyle) {
+                                PageTransitionStyle.SLIDE -> {
+                                    alpha = 1f
+                                    scaleX = 1f
+                                    scaleY = 1f
+                                    translationX = 0f
+                                }
+                                PageTransitionStyle.FADE -> {
+                                    alpha = (1f - absOffset * 0.7f).coerceIn(0.3f, 1f)
+                                }
+                                PageTransitionStyle.DEPTH -> {
+                                    if (pageOffset < 0f) {
+                                        val scale = 0.88f + (1f - absOffset) * 0.12f
+                                        scaleX = scale
+                                        scaleY = scale
+                                        alpha = (1f - absOffset * 0.55f).coerceIn(0.45f, 1f)
+                                        translationX = size.width * -pageOffset * 0.15f
+                                    } else {
+                                        alpha = 1f
+                                        scaleX = 1f
+                                        scaleY = 1f
+                                        translationX = 0f
+                                    }
+                                }
+                                PageTransitionStyle.ZOOM -> {
+                                    val scale = 0.86f + (1f - absOffset) * 0.14f
+                                    scaleX = scale
+                                    scaleY = scale
+                                    alpha = (1f - absOffset * 0.45f).coerceIn(0.55f, 1f)
+                                }
+                            }
+                        }
+                    Box(modifier = pageModifier) {
+                        if (hasDashboard && pagerIndex == 0) {
+                            DashboardPage(
+                                dashboardData = uiState.dashboardData,
+                                deviceStatus = uiState.deviceStatus,
                                 compactMode = compactMode,
-                                desktopLocked = uiState.settings.desktopLocked,
-                                items = uiState.pageItems[page.id].orEmpty(),
-                                icons = icons,
-                                widgetHostManager = widgetHostManager,
-                                activeWidgetId = uiState.activeWidgetId,
-                                dragController = dragController,
-                                onAppClick = viewModel::launchApp,
-                                onAppLongClick = { app, homeItem ->
-                                    viewModel.openAppContextMenu(app, AppContextOrigin.HOME, homeItem = homeItem)
-                                },
-                                onAppSwipeUp = viewModel::launchSwipeUpShortcut,
-                                onFolderClick = viewModel::openFolder,
-                                onEmptySpaceLongPress = viewModel::openEmptySpaceMenu,
-                                onEmptySpaceDoubleTap = { runGestureAction(uiState.settings.doubleTapAction) },
-                                onSetActiveWidget = viewModel::setActiveWidget,
-                                onResizeWidget = { widget, newCell, newSpanX, newSpanY ->
-                                    viewModel.resizeWidget(widget, newCell, newSpanX, newSpanY)
-                                },
-                                onDropComplete = { src, target ->
-                                    viewModel.handleDrop(src, target, defaultFolderTitle)
-                                },
-                                onRemoveItem = viewModel::removeHomeItem,
-                                onDissolveFolder = viewModel::dissolveFolder,
-                                onLockedEditAttempt = viewModel::promptUnlockDesktop
+                                isOrganizingNotes = uiState.isOrganizingNotes,
+                                notesAiResult = uiState.notesAiResult,
+                                onNoteChange = viewModel::updateDashboardNote,
+                                onOrganizeNotes = viewModel::organizeNotesIntoChecklist,
+                                onClearNotesAiResult = viewModel::clearNotesAiResult,
+                                onAddChecklistItem = viewModel::addDashboardChecklistItem,
+                                onToggleChecklistItem = viewModel::toggleDashboardChecklistItem,
+                                onDeleteChecklistItem = viewModel::deleteDashboardChecklistItem,
+                                onBatteryClick = { LauncherIntents.openBatterySettings(context) },
+                                onStorageClick = { LauncherIntents.openDeviceSettings(context) },
+                                onWifiClick = { LauncherIntents.openWifiSettings(context) }
                             )
+                        } else {
+                            val homeIndex = pagerIndex - dashboardOffset
+                            val page = uiState.pages.getOrNull(homeIndex)
+                            if (page != null) {
+                                HomePageGrid(
+                                    pageId = page.id,
+                                    isCurrentPage = pagerIndex == pagerState.currentPage,
+                                    columns = uiState.settings.columns,
+                                    rows = uiState.settings.rows,
+                                    showLabels = uiState.settings.showLabels,
+                                    iconScale = uiState.settings.iconScale,
+                                    compactMode = compactMode,
+                                    desktopLocked = uiState.settings.desktopLocked,
+                                    items = uiState.pageItems[page.id].orEmpty(),
+                                    icons = icons,
+                                    widgetHostManager = widgetHostManager,
+                                    activeWidgetId = uiState.activeWidgetId,
+                                    dragController = dragController,
+                                    onAppClick = viewModel::launchApp,
+                                    onAppLongClick = { app, homeItem ->
+                                        viewModel.openAppContextMenu(app, AppContextOrigin.HOME, homeItem = homeItem)
+                                    },
+                                    onAppSwipeUp = viewModel::launchSwipeUpShortcut,
+                                    onFolderClick = viewModel::openFolder,
+                                    onEmptySpaceLongPress = viewModel::openEmptySpaceMenu,
+                                    onEmptySpaceDoubleTap = { runGestureAction(uiState.settings.doubleTapAction) },
+                                    onSetActiveWidget = viewModel::setActiveWidget,
+                                    onResizeWidget = { widget, newCell, newSpanX, newSpanY ->
+                                        viewModel.resizeWidget(widget, newCell, newSpanX, newSpanY)
+                                    },
+                                    onDropComplete = { src, target ->
+                                        viewModel.handleDrop(src, target, defaultFolderTitle)
+                                    },
+                                    onRemoveItem = viewModel::removeHomeItem,
+                                    onDissolveFolder = viewModel::dissolveFolder,
+                                    onLockedEditAttempt = viewModel::promptUnlockDesktop
+                                )
+                            }
                         }
                     }
                 }
@@ -538,6 +589,7 @@ fun LauncherScreen(
                                 aiResponseState = uiState.aiResponseState,
                                 icons = icons,
                                 isContactsPermissionGranted = uiState.isContactsPermissionGranted,
+                                webSearchEngine = uiState.settings.webSearchEngine,
                                 expandUpward = true,
                                 onAskAi = viewModel::askAi,
                                 onCopyAiAnswer = onCopyAiAnswer,
@@ -564,7 +616,7 @@ fun LauncherScreen(
                                 },
                                 onRequestContactsPermission = onRequestContactsPermission,
                                 onWebSearch = { q ->
-                                    LauncherIntents.openWebSearch(context, q)
+                                    LauncherIntents.openWebSearch(context, q, uiState.settings.webSearchEngine)
                                     viewModel.clearSearch()
                                 }
                             )
@@ -585,6 +637,7 @@ fun LauncherScreen(
 
                 DockBar(
                     dockSize = uiState.settings.dockSize,
+                    dockPages = uiState.settings.dockPages,
                     dockItems = uiState.dockItems,
                     icons = icons,
                     iconScale = uiState.settings.iconScale,
@@ -623,6 +676,7 @@ fun LauncherScreen(
             sortOrder = uiState.settings.drawerSortOrder,
             compactMode = compactMode,
             autoFocusSearch = uiState.settings.autoFocusDrawerSearch,
+            showRecents = uiState.settings.showDrawerRecents,
             onDismiss = { viewModel.setAppDrawerOpen(false) },
             onAppClick = viewModel::launchApp,
             onAppLongClick = { app ->
@@ -633,6 +687,9 @@ fun LauncherScreen(
             onCreateTab = viewModel::createDrawerTab,
             onDeleteTab = viewModel::deleteDrawerTab,
             onToggleAppInTab = viewModel::toggleAppInDrawerTab,
+            onBulkAddToHome = viewModel::bulkAddAppsToHome,
+            onBulkAddToTab = viewModel::bulkAddAppsToTab,
+            onBulkHide = viewModel::bulkHideApps,
             onToggleWorkPaused = { paused -> viewModel.setWorkProfilePaused(paused) },
             onTogglePrivateLocked = { locked -> viewModel.setPrivateSpaceLocked(locked) }
         )
@@ -642,6 +699,8 @@ fun LauncherScreen(
             icons = icons,
             onDismiss = viewModel::closeFolder,
             onRename = viewModel::renameFolder,
+            onUpdateAppearance = viewModel::updateFolderAppearance,
+            onReorderApps = viewModel::reorderFolderItems,
             onDissolve = viewModel::dissolveFolder,
             onAppClick = viewModel::launchApp,
             onAppLongClick = { app, folderId ->
@@ -651,6 +710,8 @@ fun LauncherScreen(
 
         if (uiState.emptySpaceMenu != null) {
             EmptySpaceMenuDialog(
+                doubleTapAction = uiState.settings.doubleTapAction,
+                onDoubleTapActionChange = viewModel::setDoubleTapAction,
                 onDismiss = viewModel::dismissEmptySpaceMenu,
                 onAddWidgets = { viewModel.openWidgetPicker(uiState.emptySpaceMenu) },
                 onManagePages = {
@@ -852,6 +913,10 @@ fun LauncherScreen(
                 onRowsChange = viewModel::setRows,
                 onDrawerColumnsChange = viewModel::setDrawerColumns,
                 onDockSizeChange = viewModel::setDockSize,
+                onDockPagesChange = viewModel::setDockPages,
+                onPageTransitionChange = viewModel::setPageTransitionStyle,
+                onWebSearchEngineChange = viewModel::setWebSearchEngine,
+                onShowDrawerRecentsChange = viewModel::setShowDrawerRecents,
                 onShowLabelsChange = viewModel::setShowLabels,
                 onIconScaleChange = viewModel::setIconScale,
                 onIconShapeChange = viewModel::setIconShape,

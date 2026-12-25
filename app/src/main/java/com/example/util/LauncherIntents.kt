@@ -10,6 +10,7 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.Settings
 import com.example.model.AppInfo
+import com.example.model.WebSearchEngine
 
 object LauncherIntents {
 
@@ -131,21 +132,32 @@ object LauncherIntents {
         }
     }
 
-    fun openWebSearch(context: Context, query: String) {
+    fun openWebSearch(
+        context: Context,
+        query: String,
+        engine: WebSearchEngine = WebSearchEngine.GOOGLE
+    ) {
         val trimmed = query.trim()
         if (trimmed.isEmpty()) return
-        val webSearchOk = runCatching {
-            val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
-                putExtra(android.app.SearchManager.QUERY, trimmed)
+        val encoded = Uri.encode(trimmed)
+        val url = when (engine) {
+            WebSearchEngine.GOOGLE -> "https://www.google.com/search?q=$encoded"
+            WebSearchEngine.DUCKDUCKGO -> "https://duckduckgo.com/?q=$encoded"
+            WebSearchEngine.BRAVE -> "https://search.brave.com/search?q=$encoded"
+            WebSearchEngine.BING -> "https://www.bing.com/search?q=$encoded"
+            WebSearchEngine.STARTPAGE -> "https://www.startpage.com/sp/search?query=$encoded"
+        }
+        val browserOk = runCatching {
+            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
             context.startActivity(intent)
             true
         }.getOrDefault(false)
-        if (!webSearchOk) {
+        if (!browserOk) {
             runCatching {
-                val url = "https://www.google.com/search?q=${Uri.encode(trimmed)}"
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                val intent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                    putExtra(android.app.SearchManager.QUERY, trimmed)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)

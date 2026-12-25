@@ -96,6 +96,13 @@ class DragController {
         toRemove.forEach { targetBounds.remove(it) }
     }
 
+    fun unregisterDockBounds(slotRange: IntRange? = null) {
+        val toRemove = targetBounds.keys.filter {
+            it is DropTarget.DockSlot && (slotRange == null || it.slotIndex in slotRange)
+        }
+        toRemove.forEach { targetBounds.remove(it) }
+    }
+
     fun findTargetAt(point: Offset): DropTarget? {
         val isDraggingWidget = activeSource?.previewWidget != null
         val candidates = if (isDraggingWidget) {
@@ -208,7 +215,10 @@ fun DragFloatingOverlay(
                             FolderPreviewIcon(
                                 apps = previewFolder.apps,
                                 icons = icons,
-                                size = iconSize
+                                size = iconSize,
+                                style = previewFolder.style,
+                                tint = previewFolder.tint,
+                                isCoverMode = previewFolder.isCoverMode
                             )
                         } else if (previewApp != null) {
                             AppIconImage(

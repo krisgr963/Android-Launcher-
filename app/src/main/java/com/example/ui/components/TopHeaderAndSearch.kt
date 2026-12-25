@@ -61,6 +61,7 @@ import com.example.model.ContactMatch
 import com.example.model.OfflineIntentMatch
 import com.example.model.SystemCommandType
 import com.example.model.UniversalSearchState
+import com.example.model.WebSearchEngine
 import com.example.ui.theme.LocalGlassTokens
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -80,6 +81,7 @@ fun TopHeaderAndSearch(
     isContactsPermissionGranted: Boolean,
     isDarkMode: Boolean,
     is24HourClock: Boolean,
+    webSearchEngine: WebSearchEngine,
     onSearchFocused: () -> Unit,
     onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
@@ -225,6 +227,7 @@ fun TopHeaderAndSearch(
                     aiResponseState = aiResponseState,
                     icons = icons,
                     isContactsPermissionGranted = isContactsPermissionGranted,
+                    webSearchEngine = webSearchEngine,
                     expandUpward = false,
                     onAskAi = onAskAi,
                     onCopyAiAnswer = onCopyAiAnswer,
@@ -357,6 +360,7 @@ fun SearchResultsAndAiOverlay(
     aiResponseState: AiResponseState,
     icons: Map<String, ImageBitmap>,
     isContactsPermissionGranted: Boolean,
+    webSearchEngine: WebSearchEngine,
     expandUpward: Boolean,
     onAskAi: (String) -> Unit,
     onCopyAiAnswer: (String) -> Unit,
@@ -448,6 +452,7 @@ fun SearchResultsAndAiOverlay(
                     keyboard?.hide()
                     onWebSearch(q)
                 },
+                webSearchEngine = webSearchEngine,
                 modifier = itemPadding
             )
         }

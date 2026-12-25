@@ -30,6 +30,8 @@ import com.example.model.DrawerSortOrder
 import com.example.model.DrawerTab
 import com.example.model.DropTarget
 import com.example.model.EmptySpaceMenuState
+import com.example.model.FolderStyle
+import com.example.model.FolderTint
 import com.example.model.GestureAction
 import com.example.model.HomeItem
 import com.example.model.IconPackEntry
@@ -37,12 +39,14 @@ import com.example.model.IconPackInfo
 import com.example.model.IconShapeStyle
 import com.example.model.LauncherSettings
 import com.example.model.LauncherUiState
+import com.example.model.PageTransitionStyle
 import com.example.model.ProfileStatus
 import com.example.model.QuickChecklistItem
 import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.UniversalSearchState
 import com.example.model.WallpaperStyle
+import com.example.model.WebSearchEngine
 import com.example.model.WidgetPlacement
 import com.example.util.MathExpressionEvaluator
 import com.example.util.OfflineIntentParser
@@ -213,17 +217,28 @@ class LauncherViewModel(
                     if (app.displayLabel.startsWith(trimmed, ignoreCase = true)) 0 else 1
                 }
         }
+        val allFolders = buildList {
+            data.layout.pageItems.values.forEach { items ->
+                addAll(items.filterIsInstance<HomeItem.Folder>())
+            }
+            addAll(data.layout.dockItems.filterIsInstance<HomeItem.Folder>())
+        }.distinctBy { it.id }
+
+        val pinnedFolders = if (isAiPrefix) {
+            emptyList()
+        } else {
+            allFolders.filter { it.isPinnedInSearch }
+        }
+        val pinnedApps = if (isAiPrefix) {
+            emptyList()
+        } else {
+            data.apps.filter { !it.isHidden && it.isFavorite }.take(6)
+        }
+
         val folderMatches = if (trimmed.isEmpty() || isAiPrefix) {
             emptyList()
         } else {
-            val allFolders = buildList {
-                data.layout.pageItems.values.forEach { items ->
-                    addAll(items.filterIsInstance<HomeItem.Folder>())
-                }
-                addAll(data.layout.dockItems.filterIsInstance<HomeItem.Folder>())
-            }
             allFolders
-                .distinctBy { it.id }
                 .filter { it.title.contains(trimmed, ignoreCase = true) }
                 .sortedBy { if (it.title.startsWith(trimmed, ignoreCase = true)) 0 else 1 }
         }
@@ -238,6 +253,8 @@ class LauncherViewModel(
             mathResult = mathResult,
             offlineIntent = offlineIntent,
             commands = commandMatches,
+            pinnedFolders = pinnedFolders,
+            pinnedApps = pinnedApps,
             apps = appMatches,
             shortcuts = if (!isAiPrefix && trimmed.length >= 2) p5.shortcutMatches else emptyList(),
             folders = folderMatches,
@@ -728,6 +745,32 @@ class LauncherViewModel(
         viewModelScope.launch { repository.toggleAppInDrawerTab(tabId, componentKey) }
     }
 
+    fun bulkAddAppsToHome(apps: List<AppInfo>) {
+        if (apps.isEmpty()) return
+        if (uiState.value.settings.desktopLocked) {
+            promptUnlockDesktop()
+            return
+        }
+        viewModelScope.launch {
+            val currentPageId = uiState.value.pages.getOrNull(uiState.value.currentPageIndex)?.id
+            repository.bulkAddAppsToHome(apps, currentPageId)
+        }
+    }
+
+    fun bulkAddAppsToTab(tabId: Long, apps: List<AppInfo>) {
+        if (apps.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkAddAppsToTab(tabId, apps.map { it.componentKey })
+        }
+    }
+
+    fun bulkHideApps(apps: List<AppInfo>) {
+        if (apps.isEmpty()) return
+        viewModelScope.launch {
+            repository.bulkHideApps(apps.map { it.componentKey }, isHidden = true)
+        }
+    }
+
     fun openFolder(folderId: Long) {
         activeWidgetId.value = null
         openFolderId.value = folderId
@@ -890,6 +933,30 @@ class LauncherViewModel(
         viewModelScope.launch { repository.renameFolder(folderId, title) }
     }
 
+    fun updateFolderAppearance(
+        folderId: Long,
+        style: FolderStyle,
+        tint: FolderTint,
+        isCoverMode: Boolean,
+        isPinnedInSearch: Boolean
+    ) {
+        viewModelScope.launch {
+            repository.updateFolderAppearance(
+                folderId = folderId,
+                style = style,
+                tint = tint,
+                isCoverMode = isCoverMode,
+                isPinnedInSearch = isPinnedInSearch
+            )
+        }
+    }
+
+    fun reorderFolderItems(folderId: Long, orderedComponentKeys: List<String>) {
+        viewModelScope.launch {
+            repository.reorderFolderItems(folderId, orderedComponentKeys)
+        }
+    }
+
     fun dissolveFolder(folderId: Long) {
         if (uiState.value.settings.desktopLocked) {
             promptUnlockDesktop()
@@ -992,6 +1059,7 @@ class LauncherViewModel(
     fun setRows(rows: Int) = viewModelScope.launch { repository.setRows(rows) }
     fun setDrawerColumns(columns: Int) = viewModelScope.launch { repository.setDrawerColumns(columns) }
     fun setDockSize(size: Int) = viewModelScope.launch { repository.setDockSize(size) }
+    fun setDockPages(pages: Int) = viewModelScope.launch { repository.setDockPages(pages) }
     fun setShowLabels(show: Boolean) = viewModelScope.launch { repository.setShowLabels(show) }
     fun setIconScale(scale: Float) = viewModelScope.launch { repository.setIconScale(scale) }
     fun setIconShape(shape: IconShapeStyle) = viewModelScope.launch { repository.setIconShape(shape) }
@@ -1010,8 +1078,14 @@ class LauncherViewModel(
     }
     fun setSearchBarPosition(position: SearchBarPosition) =
         viewModelScope.launch { repository.setSearchBarPosition(position) }
+    fun setWebSearchEngine(engine: WebSearchEngine) =
+        viewModelScope.launch { repository.setWebSearchEngine(engine) }
+    fun setPageTransitionStyle(style: PageTransitionStyle) =
+        viewModelScope.launch { repository.setPageTransitionStyle(style) }
     fun setDrawerSortOrder(order: DrawerSortOrder) =
         viewModelScope.launch { repository.setDrawerSortOrder(order) }
+    fun setShowDrawerRecents(show: Boolean) =
+        viewModelScope.launch { repository.setShowDrawerRecents(show) }
     fun setCompactMode(enabled: Boolean) =
         viewModelScope.launch { repository.setCompactMode(enabled) }
     fun setBadgeStyle(style: BadgeStyle) = viewModelScope.launch { repository.setBadgeStyle(style) }

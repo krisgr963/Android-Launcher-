@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -17,12 +18,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.Widgets
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -37,10 +41,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.GestureAction
 import com.example.ui.theme.LocalGlassTokens
 
 @Composable
 fun EmptySpaceMenuDialog(
+    doubleTapAction: GestureAction,
+    onDoubleTapActionChange: (GestureAction) -> Unit,
     onDismiss: () -> Unit,
     onAddWidgets: () -> Unit,
     onManagePages: () -> Unit,
@@ -65,7 +72,7 @@ fun EmptySpaceMenuDialog(
         val cardShape = RoundedCornerShape(28.dp)
         Column(
             modifier = Modifier
-                .widthIn(max = 320.dp)
+                .widthIn(max = 340.dp)
                 .fillMaxWidth()
                 .clip(cardShape)
                 .background(glass.folderSurface)
@@ -114,6 +121,48 @@ fun EmptySpaceMenuDialog(
                 onClick = onOpenSettings,
                 testTag = "empty_menu_settings_button"
             )
+
+            HorizontalDivider(
+                color = glass.glassBorder,
+                thickness = 0.75.dp,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            )
+            Text(
+                text = stringResource(R.string.empty_menu_double_tap),
+                style = MaterialTheme.typography.labelMedium,
+                color = glass.overlayTextMuted,
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                listOf(
+                    GestureAction.SEARCH,
+                    GestureAction.LOCK_SCREEN,
+                    GestureAction.APP_DRAWER,
+                    GestureAction.NOTIFICATION_SHADE,
+                    GestureAction.NONE
+                ).forEach { action ->
+                    val labelRes = when (action) {
+                        GestureAction.SEARCH -> R.string.gesture_search
+                        GestureAction.LOCK_SCREEN -> R.string.gesture_lock_screen
+                        GestureAction.APP_DRAWER -> R.string.gesture_app_drawer
+                        GestureAction.NOTIFICATION_SHADE -> R.string.gesture_notifications
+                        GestureAction.NONE -> R.string.gesture_none
+                    }
+                    FilterChip(
+                        selected = doubleTapAction == action,
+                        onClick = { onDoubleTapActionChange(action) },
+                        label = { Text(stringResource(labelRes)) },
+                        modifier = Modifier.testTag("empty_double_tap_${action.name.lowercase()}")
+                    )
+                }
+            }
         }
     }
 }

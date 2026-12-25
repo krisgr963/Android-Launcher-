@@ -67,6 +67,7 @@ import com.example.model.OfflineIntentType
 import com.example.model.SystemCommandMatch
 import com.example.model.SystemCommandType
 import com.example.model.UniversalSearchState
+import com.example.model.WebSearchEngine
 import com.example.ui.theme.GlassBackdropBox
 import com.example.ui.theme.LocalGlassTokens
 
@@ -86,13 +87,27 @@ fun UniversalSearchPanel(
     onSmsContact: (ContactMatch) -> Unit,
     onRequestContactsPermission: () -> Unit,
     onWebSearch: (String) -> Unit,
+    webSearchEngine: WebSearchEngine = WebSearchEngine.GOOGLE,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalGlassTokens.current
     val panelShape = RoundedCornerShape(22.dp)
+    val queryLower = state.query.trim().lowercase()
+    val filteredPinnedFolders = if (queryLower.isEmpty()) {
+        state.pinnedFolders
+    } else {
+        state.pinnedFolders.filter { it.title.lowercase().contains(queryLower) }
+    }
+    val filteredPinnedApps = if (queryLower.isEmpty()) {
+        state.pinnedApps
+    } else {
+        state.pinnedApps.filter { it.displayLabel.lowercase().contains(queryLower) }
+    }
     val hasLocalMatches = state.mathResult != null ||
         state.offlineIntent != null ||
         state.commands.isNotEmpty() ||
+        filteredPinnedFolders.isNotEmpty() ||
+        filteredPinnedApps.isNotEmpty() ||
         state.apps.isNotEmpty() ||
         state.shortcuts.isNotEmpty() ||
         state.folders.isNotEmpty() ||
@@ -276,6 +291,93 @@ fun UniversalSearchPanel(
                 }
             }
 
+            // 2b. Pinned Folders & Favorite Apps
+            if (filteredPinnedFolders.isNotEmpty() || filteredPinnedApps.isNotEmpty()) {
+                item(key = "pinned_header") {
+                    SearchSectionLabel(stringResource(R.string.search_section_pinned))
+                }
+                items(
+                    count = filteredPinnedFolders.size,
+                    key = { idx -> "pinned_folder_${filteredPinnedFolders[idx].id}" }
+                ) { idx ->
+                    val folder = filteredPinnedFolders[idx]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onFolderClick(folder.id) }
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                            .testTag("search_pinned_folder_$idx"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FolderPreviewIcon(
+                            apps = folder.apps,
+                            icons = icons,
+                            size = 36.dp,
+                            style = folder.style,
+                            tint = folder.tint,
+                            isCoverMode = folder.isCoverMode
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = folder.title,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = glass.overlayText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = stringResource(R.string.apps_count, folder.apps.size),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = glass.overlayTextMuted
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowOutward,
+                            contentDescription = folder.title,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                val shownPinnedApps = filteredPinnedApps.take(4)
+                items(
+                    count = shownPinnedApps.size,
+                    key = { idx -> "pinned_app_${shownPinnedApps[idx].componentKey}" }
+                ) { idx ->
+                    val app = shownPinnedApps[idx]
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onAppClick(app) }
+                            .padding(horizontal = 16.dp, vertical = 9.dp)
+                            .testTag("search_pinned_app_$idx"),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppIconImage(
+                            app = app,
+                            iconBitmap = icons[app.componentKey],
+                            size = 36.dp
+                        )
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = app.displayLabel,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = glass.overlayText,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.ArrowOutward,
+                            contentDescription = app.displayLabel,
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+
             // 3. Installed Apps
             if (state.apps.isNotEmpty()) {
                 item(key = "apps_header") {
@@ -412,7 +514,10 @@ fun UniversalSearchPanel(
                         FolderPreviewIcon(
                             apps = folder.apps,
                             icons = icons,
-                            size = 36.dp
+                            size = 36.dp,
+                            style = folder.style,
+                            tint = folder.tint,
+                            isCoverMode = folder.isCoverMode
                         )
                         Spacer(modifier = Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -569,8 +674,19 @@ fun UniversalSearchPanel(
                         modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
+                    val engineLabelRes = when (webSearchEngine) {
+                        WebSearchEngine.GOOGLE -> R.string.engine_google
+                        WebSearchEngine.DUCKDUCKGO -> R.string.engine_duckduckgo
+                        WebSearchEngine.BRAVE -> R.string.engine_brave
+                        WebSearchEngine.BING -> R.string.engine_bing
+                        WebSearchEngine.STARTPAGE -> R.string.engine_startpage
+                    }
                     Text(
-                        text = stringResource(R.string.search_web_fallback, state.query.trim()),
+                        text = stringResource(
+                            R.string.search_web_fallback_engine,
+                            stringResource(engineLabelRes),
+                            state.query.trim()
+                        ),
                         style = MaterialTheme.typography.bodyMedium,
                         color = glass.overlayText,
                         maxLines = 1,

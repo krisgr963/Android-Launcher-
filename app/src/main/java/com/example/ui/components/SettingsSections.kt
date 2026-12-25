@@ -495,6 +495,12 @@ internal fun BackupAndRestoreSection(
     onImportBackup: () -> Unit
 ) {
     SectionHeader(stringResource(R.string.settings_backup_section))
+    Spacer(modifier = Modifier.height(4.dp))
+    Text(
+        text = stringResource(R.string.backup_note_included),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
     Spacer(modifier = Modifier.height(8.dp))
 
     OutlinedButton(

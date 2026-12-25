@@ -246,12 +246,18 @@ fun HomePageGrid(
                         )
                         val cellCd = when (item) {
                             is HomeItem.App -> stringResource(R.string.home_grid_item_cd, item.app.displayLabel)
-                            is HomeItem.Folder -> stringResource(R.string.folder_item_cd, item.title, item.apps.size)
+                            is HomeItem.Folder -> if (item.isCoverMode && item.apps.isNotEmpty()) {
+                                stringResource(R.string.folder_cover_cd, item.title, item.apps.first().displayLabel)
+                            } else {
+                                stringResource(R.string.folder_item_cd, item.title, item.apps.size)
+                            }
                             is HomeItem.Widget -> stringResource(R.string.widget_cd, item.providerLabel)
                             null -> "Empty slot ${cellIndex + 1}"
                         }
 
-                        val hasSwipeUp = item is HomeItem.App && !item.app.swipeUpComponentKey.isNullOrBlank()
+                        val hasAppSwipeUp = item is HomeItem.App && !item.app.swipeUpComponentKey.isNullOrBlank()
+                        val isCoverFolder = item is HomeItem.Folder && item.isCoverMode && item.apps.isNotEmpty()
+                        val hasVerticalSwipeUp = hasAppSwipeUp || isCoverFolder
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -277,7 +283,13 @@ fun HomePageGrid(
                                             } else if (item != null) {
                                                 when (item) {
                                                     is HomeItem.App -> onAppClick(item.app)
-                                                    is HomeItem.Folder -> onFolderClick(item.id)
+                                                    is HomeItem.Folder -> {
+                                                        if (item.isCoverMode && item.apps.isNotEmpty()) {
+                                                            onAppClick(item.apps.first())
+                                                        } else {
+                                                            onFolderClick(item.id)
+                                                        }
+                                                    }
                                                     is HomeItem.Widget -> Unit
                                                 }
                                             }
@@ -343,8 +355,8 @@ fun HomePageGrid(
                                         )
                                     }
                                 }
-                                .pointerInput(item?.id, hasSwipeUp, activeWidgetId) {
-                                    if (item is HomeItem.App && hasSwipeUp && activeWidgetId == null) {
+                                .pointerInput(item?.id, hasVerticalSwipeUp, activeWidgetId) {
+                                    if (hasVerticalSwipeUp && activeWidgetId == null) {
                                         var accY = 0f
                                         var fired = false
                                         detectVerticalDragGestures(
@@ -359,7 +371,11 @@ fun HomePageGrid(
                                                     change.consume()
                                                     fired = true
                                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    onAppSwipeUp(item.app)
+                                                    when (item) {
+                                                        is HomeItem.App -> onAppSwipeUp(item.app)
+                                                        is HomeItem.Folder -> onFolderClick(item.id)
+                                                        else -> Unit
+                                                    }
                                                 }
                                             },
                                             onDragEnd = {
@@ -392,7 +408,7 @@ fun HomePageGrid(
                                                 iconBitmap = icons[item.app.componentKey],
                                                 size = iconSize
                                             )
-                                            if (hasSwipeUp) {
+                                            if (hasAppSwipeUp) {
                                                 Box(
                                                     modifier = Modifier
                                                         .offset(y = (-3).dp)
@@ -405,7 +421,10 @@ fun HomePageGrid(
                                         is HomeItem.Folder -> FolderPreviewIcon(
                                             apps = item.apps,
                                             icons = icons,
-                                            size = iconSize
+                                            size = iconSize,
+                                            style = item.style,
+                                            tint = item.tint,
+                                            isCoverMode = item.isCoverMode
                                         )
                                         is HomeItem.Widget -> Unit
                                     }

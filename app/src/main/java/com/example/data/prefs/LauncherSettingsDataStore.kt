@@ -19,10 +19,12 @@ import com.example.model.DrawerSortOrder
 import com.example.model.GestureAction
 import com.example.model.IconShapeStyle
 import com.example.model.LauncherSettings
+import com.example.model.PageTransitionStyle
 import com.example.model.QuickChecklistItem
 import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
+import com.example.model.WebSearchEngine
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
@@ -39,6 +41,7 @@ class LauncherSettingsDataStore(private val context: Context) {
         val ROWS = intPreferencesKey("grid_rows")
         val DRAWER_COLUMNS = intPreferencesKey("drawer_columns")
         val DOCK_SIZE = intPreferencesKey("dock_size")
+        val DOCK_PAGES = intPreferencesKey("dock_pages")
         val SHOW_LABELS = booleanPreferencesKey("show_labels")
         val ICON_SCALE = floatPreferencesKey("icon_scale")
         val ICON_SHAPE = stringPreferencesKey("icon_shape")
@@ -68,7 +71,10 @@ class LauncherSettingsDataStore(private val context: Context) {
         val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
         val CUSTOM_WALLPAPER_VERSION = longPreferencesKey("custom_wallpaper_version")
         val SEARCH_BAR_POSITION = stringPreferencesKey("search_bar_position")
+        val WEB_SEARCH_ENGINE = stringPreferencesKey("web_search_engine")
+        val PAGE_TRANSITION_STYLE = stringPreferencesKey("page_transition_style")
         val DRAWER_SORT_ORDER = stringPreferencesKey("drawer_sort_order")
+        val SHOW_DRAWER_RECENTS = booleanPreferencesKey("show_drawer_recents")
         val COMPACT_MODE = booleanPreferencesKey("compact_mode")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
@@ -102,6 +108,7 @@ class LauncherSettingsDataStore(private val context: Context) {
             rows = (prefs[Keys.ROWS] ?: 5).coerceIn(4, 6),
             drawerColumns = (prefs[Keys.DRAWER_COLUMNS] ?: 4).coerceIn(3, 5),
             dockSize = (prefs[Keys.DOCK_SIZE] ?: 5).coerceIn(4, 5),
+            dockPages = (prefs[Keys.DOCK_PAGES] ?: 1).coerceIn(1, 3),
             showLabels = prefs[Keys.SHOW_LABELS] ?: true,
             iconScale = (prefs[Keys.ICON_SCALE] ?: 1.0f).coerceIn(0.8f, 1.25f),
             iconShape = parseEnum(prefs[Keys.ICON_SHAPE], IconShapeStyle.ROUNDED_SQUARE),
@@ -124,7 +131,10 @@ class LauncherSettingsDataStore(private val context: Context) {
             customWallpaperPath = prefs[Keys.CUSTOM_WALLPAPER_PATH]?.takeIf { it.isNotBlank() },
             customWallpaperVersion = prefs[Keys.CUSTOM_WALLPAPER_VERSION] ?: 0L,
             searchBarPosition = parseEnum(prefs[Keys.SEARCH_BAR_POSITION], SearchBarPosition.BOTH),
+            webSearchEngine = parseEnum(prefs[Keys.WEB_SEARCH_ENGINE], WebSearchEngine.GOOGLE),
+            pageTransitionStyle = parseEnum(prefs[Keys.PAGE_TRANSITION_STYLE], PageTransitionStyle.SLIDE),
             drawerSortOrder = parseEnum(prefs[Keys.DRAWER_SORT_ORDER], DrawerSortOrder.ALPHABETICAL),
+            showDrawerRecents = prefs[Keys.SHOW_DRAWER_RECENTS] ?: true,
             compactMode = prefs[Keys.COMPACT_MODE] ?: true,
             onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
         )
@@ -178,6 +188,10 @@ class LauncherSettingsDataStore(private val context: Context) {
 
     suspend fun updateDockSize(size: Int) {
         context.launcherSettingsDataStore.edit { it[Keys.DOCK_SIZE] = size.coerceIn(4, 5) }
+    }
+
+    suspend fun updateDockPages(pages: Int) {
+        context.launcherSettingsDataStore.edit { it[Keys.DOCK_PAGES] = pages.coerceIn(1, 3) }
     }
 
     suspend fun updateShowLabels(show: Boolean) {
@@ -294,8 +308,20 @@ class LauncherSettingsDataStore(private val context: Context) {
         context.launcherSettingsDataStore.edit { it[Keys.SEARCH_BAR_POSITION] = position.name }
     }
 
+    suspend fun updateWebSearchEngine(engine: WebSearchEngine) {
+        context.launcherSettingsDataStore.edit { it[Keys.WEB_SEARCH_ENGINE] = engine.name }
+    }
+
+    suspend fun updatePageTransitionStyle(style: PageTransitionStyle) {
+        context.launcherSettingsDataStore.edit { it[Keys.PAGE_TRANSITION_STYLE] = style.name }
+    }
+
     suspend fun updateDrawerSortOrder(order: DrawerSortOrder) {
         context.launcherSettingsDataStore.edit { it[Keys.DRAWER_SORT_ORDER] = order.name }
+    }
+
+    suspend fun updateShowDrawerRecents(show: Boolean) {
+        context.launcherSettingsDataStore.edit { it[Keys.SHOW_DRAWER_RECENTS] = show }
     }
 
     suspend fun updateCompactMode(enabled: Boolean) {
@@ -330,6 +356,7 @@ class LauncherSettingsDataStore(private val context: Context) {
             prefs[Keys.ROWS] = settings.rows.coerceIn(4, 6)
             prefs[Keys.DRAWER_COLUMNS] = settings.drawerColumns.coerceIn(3, 5)
             prefs[Keys.DOCK_SIZE] = settings.dockSize.coerceIn(4, 5)
+            prefs[Keys.DOCK_PAGES] = settings.dockPages.coerceIn(1, 3)
             prefs[Keys.SHOW_LABELS] = settings.showLabels
             prefs[Keys.ICON_SCALE] = settings.iconScale.coerceIn(0.8f, 1.25f)
             prefs[Keys.ICON_SHAPE] = settings.iconShape.name
@@ -355,7 +382,10 @@ class LauncherSettingsDataStore(private val context: Context) {
             prefs[Keys.SWIPE_DOWN_ACTION] = settings.swipeDownAction.name
             prefs[Keys.DOUBLE_TAP_ACTION] = settings.doubleTapAction.name
             prefs[Keys.SEARCH_BAR_POSITION] = settings.searchBarPosition.name
+            prefs[Keys.WEB_SEARCH_ENGINE] = settings.webSearchEngine.name
+            prefs[Keys.PAGE_TRANSITION_STYLE] = settings.pageTransitionStyle.name
             prefs[Keys.DRAWER_SORT_ORDER] = settings.drawerSortOrder.name
+            prefs[Keys.SHOW_DRAWER_RECENTS] = settings.showDrawerRecents
             prefs[Keys.COMPACT_MODE] = settings.compactMode
         }
     }

@@ -53,9 +53,11 @@ import com.example.model.GestureAction
 import com.example.model.IconPackInfo
 import com.example.model.IconShapeStyle
 import com.example.model.LauncherSettings
+import com.example.model.PageTransitionStyle
 import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
+import com.example.model.WebSearchEngine
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +85,10 @@ fun SettingsSheet(
     onRowsChange: (Int) -> Unit,
     onDrawerColumnsChange: (Int) -> Unit,
     onDockSizeChange: (Int) -> Unit,
+    onDockPagesChange: (Int) -> Unit,
+    onPageTransitionChange: (PageTransitionStyle) -> Unit,
+    onWebSearchEngineChange: (WebSearchEngine) -> Unit,
+    onShowDrawerRecentsChange: (Boolean) -> Unit,
     onShowLabelsChange: (Boolean) -> Unit,
     onIconScaleChange: (Float) -> Unit,
     onIconShapeChange: (IconShapeStyle) -> Unit,
@@ -197,6 +203,36 @@ fun SettingsSheet(
 
             Spacer(modifier = Modifier.height(10.dp))
             Text(
+                text = stringResource(R.string.settings_search_engine),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                WebSearchEngine.entries.forEach { engine ->
+                    val labelRes = when (engine) {
+                        WebSearchEngine.GOOGLE -> R.string.engine_google
+                        WebSearchEngine.DUCKDUCKGO -> R.string.engine_duckduckgo
+                        WebSearchEngine.BRAVE -> R.string.engine_brave
+                        WebSearchEngine.BING -> R.string.engine_bing
+                        WebSearchEngine.STARTPAGE -> R.string.engine_startpage
+                    }
+                    FilterChip(
+                        selected = settings.webSearchEngine == engine,
+                        onClick = { onWebSearchEngineChange(engine) },
+                        label = { Text(stringResource(labelRes)) },
+                        modifier = Modifier.testTag("search_engine_chip_${engine.name.lowercase()}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
                 text = stringResource(R.string.settings_wallpaper),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -299,6 +335,44 @@ fun SettingsSheet(
                 onSelect = onDockSizeChange,
                 tagPrefix = "dock_chip"
             )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            OptionChipRow(
+                label = stringResource(R.string.settings_dock_pages),
+                options = listOf(1, 2, 3),
+                selected = settings.dockPages,
+                onSelect = onDockPagesChange,
+                tagPrefix = "dock_pages_chip"
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.settings_page_transition),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                PageTransitionStyle.entries.forEach { transition ->
+                    val labelRes = when (transition) {
+                        PageTransitionStyle.SLIDE -> R.string.transition_slide
+                        PageTransitionStyle.FADE -> R.string.transition_fade
+                        PageTransitionStyle.DEPTH -> R.string.transition_depth
+                        PageTransitionStyle.ZOOM -> R.string.transition_zoom
+                    }
+                    FilterChip(
+                        selected = settings.pageTransitionStyle == transition,
+                        onClick = { onPageTransitionChange(transition) },
+                        label = { Text(stringResource(labelRes)) },
+                        modifier = Modifier.testTag("transition_chip_${transition.name.lowercase()}")
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(6.dp))
             ToggleRow(
@@ -405,6 +479,13 @@ fun SettingsSheet(
                 checked = settings.autoFocusDrawerSearch,
                 onCheckedChange = onAutoFocusSearchChange,
                 testTag = "settings_autofocus_switch"
+            )
+
+            ToggleRow(
+                label = stringResource(R.string.settings_show_drawer_recents),
+                checked = settings.showDrawerRecents,
+                onCheckedChange = onShowDrawerRecentsChange,
+                testTag = "settings_show_drawer_recents_switch"
             )
 
             ToggleRow(

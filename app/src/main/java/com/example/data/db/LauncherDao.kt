@@ -149,6 +149,15 @@ interface LauncherDao {
     @Query("UPDATE folders SET title = :title WHERE id = :folderId")
     suspend fun renameFolder(folderId: Long, title: String)
 
+    @Query("UPDATE folders SET style = :style, tint = :tint, isCoverMode = :isCoverMode, isPinnedInSearch = :isPinnedInSearch WHERE id = :folderId")
+    suspend fun updateFolderAppearance(
+        folderId: Long,
+        style: String,
+        tint: String,
+        isCoverMode: Boolean,
+        isPinnedInSearch: Boolean
+    )
+
     @Query("UPDATE home_items SET pageId = :pageId, cellIndex = :cellIndex, spanX = :spanX, spanY = :spanY WHERE id = :id AND itemType = 'WIDGET'")
     suspend fun updateWidgetPlacement(id: Long, pageId: Long, cellIndex: Int, spanX: Int, spanY: Int)
 
@@ -244,6 +253,40 @@ interface LauncherDao {
             deleteDrawerTabApp(tabId, componentKey)
         } else {
             insertDrawerTabApp(DrawerTabAppEntity(tabId = tabId, componentKey = componentKey))
+        }
+    }
+
+    @Transaction
+    suspend fun bulkInsertAppsToTab(tabId: Long, componentKeys: List<String>) {
+        if (componentKeys.isEmpty()) return
+        insertDrawerTabApps(componentKeys.distinct().map { key ->
+            DrawerTabAppEntity(tabId = tabId, componentKey = key)
+        })
+    }
+
+    @Transaction
+    suspend fun bulkSetHidden(componentKeys: List<String>, isHidden: Boolean) {
+        componentKeys.distinct().forEach { key ->
+            val existing = getAppMeta(key) ?: AppMetaEntity(componentKey = key)
+            upsertAppMeta(existing.copy(isHidden = isHidden))
+        }
+    }
+
+    @Transaction
+    suspend fun reorderFolderItems(folderId: Long, orderedComponentKeys: List<String>) {
+        val existing = getFolderItemsOnce(folderId)
+        val existingKeys = existing.map { it.componentKey }.toSet()
+        val ordered = orderedComponentKeys.filter { it in existingKeys }.distinct()
+        val remainder = existing.map { it.componentKey }.filter { it !in ordered }
+        val finalOrder = ordered + remainder
+        finalOrder.forEachIndexed { index, key ->
+            insertFolderItem(
+                FolderItemEntity(
+                    folderId = folderId,
+                    componentKey = key,
+                    sortOrder = index
+                )
+            )
         }
     }
 

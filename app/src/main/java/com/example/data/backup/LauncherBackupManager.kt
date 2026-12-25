@@ -14,12 +14,17 @@ import com.example.data.prefs.LauncherSettingsDataStore
 import com.example.model.AccentStyle
 import com.example.model.BadgeStyle
 import com.example.model.DrawerSortOrder
+import com.example.model.FolderStyle
+import com.example.model.FolderTint
 import com.example.model.GestureAction
 import com.example.model.IconShapeStyle
 import com.example.model.LauncherSettings
+import com.example.model.PageTransitionStyle
+import com.example.model.QuickChecklistItem
 import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
+import com.example.model.WebSearchEngine
 import com.example.util.WidgetHostManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -67,6 +72,7 @@ class LauncherBackupManager(
         val drawerTabs = dao.getDrawerTabsOnce()
         val drawerTabApps = dao.getAllDrawerTabAppsOnce()
         val appMeta = dao.getAppMetaOnce()
+        val dashboard = settingsStore.dashboardData.first()
 
         return JSONObject().apply {
             put("app", "slate_launcher")
@@ -78,6 +84,7 @@ class LauncherBackupManager(
                 put("rows", settings.rows)
                 put("drawerColumns", settings.drawerColumns)
                 put("dockSize", settings.dockSize)
+                put("dockPages", settings.dockPages)
                 put("showLabels", settings.showLabels)
                 put("iconScale", settings.iconScale.toDouble())
                 put("iconShape", settings.iconShape.name)
@@ -98,7 +105,10 @@ class LauncherBackupManager(
                 put("swipeDownAction", settings.swipeDownAction.name)
                 put("doubleTapAction", settings.doubleTapAction.name)
                 put("searchBarPosition", settings.searchBarPosition.name)
+                put("webSearchEngine", settings.webSearchEngine.name)
+                put("pageTransitionStyle", settings.pageTransitionStyle.name)
                 put("drawerSortOrder", settings.drawerSortOrder.name)
+                put("showDrawerRecents", settings.showDrawerRecents)
                 put("compactMode", settings.compactMode)
             })
 
@@ -116,6 +126,10 @@ class LauncherBackupManager(
                     put(JSONObject().apply {
                         put("id", f.id)
                         put("title", f.title)
+                        put("style", f.style)
+                        put("tint", f.tint)
+                        put("isCoverMode", f.isCoverMode)
+                        put("isPinnedInSearch", f.isPinnedInSearch)
                     })
                 }
             })
@@ -175,6 +189,19 @@ class LauncherBackupManager(
                     })
                 }
             })
+
+            put("dashboard", JSONObject().apply {
+                put("noteText", dashboard.noteText)
+                put("checklist", JSONArray().apply {
+                    dashboard.checklist.forEach { item ->
+                        put(JSONObject().apply {
+                            put("id", item.id)
+                            put("text", item.text)
+                            put("checked", item.checked)
+                        })
+                    }
+                })
+            })
         }
     }
 
@@ -188,6 +215,7 @@ class LauncherBackupManager(
                 rows = settingsObj.optInt("rows", 5).coerceIn(4, 6),
                 drawerColumns = settingsObj.optInt("drawerColumns", 4).coerceIn(3, 5),
                 dockSize = settingsObj.optInt("dockSize", 5).coerceIn(4, 5),
+                dockPages = settingsObj.optInt("dockPages", 1).coerceIn(1, 3),
                 showLabels = settingsObj.optBoolean("showLabels", true),
                 iconScale = settingsObj.optDouble("iconScale", 1.0).toFloat().coerceIn(0.8f, 1.25f),
                 iconShape = parseEnum(settingsObj.optString("iconShape"), IconShapeStyle.ROUNDED_SQUARE),
@@ -208,7 +236,10 @@ class LauncherBackupManager(
                 swipeDownAction = parseEnum(settingsObj.optString("swipeDownAction"), GestureAction.NOTIFICATION_SHADE),
                 doubleTapAction = parseEnum(settingsObj.optString("doubleTapAction"), GestureAction.SEARCH),
                 searchBarPosition = parseEnum(settingsObj.optString("searchBarPosition"), SearchBarPosition.BOTH),
+                webSearchEngine = parseEnum(settingsObj.optString("webSearchEngine"), WebSearchEngine.GOOGLE),
+                pageTransitionStyle = parseEnum(settingsObj.optString("pageTransitionStyle"), PageTransitionStyle.SLIDE),
                 drawerSortOrder = parseEnum(settingsObj.optString("drawerSortOrder"), DrawerSortOrder.ALPHABETICAL),
+                showDrawerRecents = settingsObj.optBoolean("showDrawerRecents", true),
                 compactMode = settingsObj.optBoolean("compactMode", true)
             )
             settingsStore.replaceAll(restoredSettings)
@@ -229,7 +260,16 @@ class LauncherBackupManager(
             val arr = root.optJSONArray("folders") ?: return@buildList
             for (i in 0 until arr.length()) {
                 val o = arr.optJSONObject(i) ?: continue
-                add(FolderEntity(id = o.optLong("id", (i + 1).toLong()), title = o.optString("title", "Folder")))
+                add(
+                    FolderEntity(
+                        id = o.optLong("id", (i + 1).toLong()),
+                        title = o.optString("title", "Folder"),
+                        style = parseEnum(o.optString("style"), FolderStyle.GRID).name,
+                        tint = parseEnum(o.optString("tint"), FolderTint.DEFAULT).name,
+                        isCoverMode = o.optBoolean("isCoverMode", false),
+                        isPinnedInSearch = o.optBoolean("isPinnedInSearch", false)
+                    )
+                )
             }
         }
         val validFolderIds = folders.map { it.id }.toSet()
@@ -319,6 +359,29 @@ class LauncherBackupManager(
             }
         }
 
+        val dashboardObj = root.optJSONObject("dashboard")
+        if (dashboardObj != null) {
+            settingsStore.updateDashboardNote(dashboardObj.optString("noteText", ""))
+            val restoredChecklist = buildList {
+                val arr = dashboardObj.optJSONArray("checklist") ?: return@buildList
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").takeIf { it.isNotBlank() } ?: "item_$i"
+                    val text = o.optString("text")
+                    if (text.isNotBlank()) {
+                        add(
+                            QuickChecklistItem(
+                                id = id,
+                                text = text,
+                                checked = o.optBoolean("checked", false)
+                            )
+                        )
+                    }
+                }
+            }
+            settingsStore.updateDashboardChecklist(restoredChecklist)
+        }
+
         val removedWidgetIds = dao.restoreBackup(
             pages = pages,
             folders = folders,
@@ -343,6 +406,6 @@ class LauncherBackupManager(
     }
 
     companion object {
-        private const val BACKUP_VERSION = 1
+        private const val BACKUP_VERSION = 2
     }
 }

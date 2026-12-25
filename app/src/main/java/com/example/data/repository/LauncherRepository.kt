@@ -1,0 +1,520 @@
+package com.example.data.repository
+
+import com.example.data.apps.AppRepository
+import com.example.data.db.HomeItemEntity
+import com.example.data.db.LauncherDao
+import com.example.data.db.LauncherPageEntity
+import com.example.data.prefs.LauncherSettingsDataStore
+import com.example.model.AppInfo
+import com.example.model.GridGeometry
+import com.example.model.HomeItem
+import com.example.model.LauncherPage
+import com.example.model.LauncherSettings
+import com.example.model.WallpaperStyle
+import com.example.model.WidgetPlacement
+import com.example.util.WidgetHostManager
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+
+data class LauncherLayoutSnapshot(
+    val pages: List<LauncherPage>,
+    val pageItems: Map<Long, List<HomeItem>>,
+    val dockItems: List<HomeItem>
+)
+
+class LauncherRepository(
+    private val dao: LauncherDao,
+    private val settingsStore: LauncherSettingsDataStore,
+    private val appRepository: AppRepository,
+    private val widgetHostManager: WidgetHostManager
+) {
+    val settings: Flow<LauncherSettings> = settingsStore.settings
+    val installedApps = appRepository.installedApps
+    val icons = appRepository.icons
+
+    val layout: Flow<LauncherLayoutSnapshot> = combine(
+        dao.observePages(),
+        dao.observeHomeItems(),
+        dao.observeFolders(),
+        dao.observeFolderItems(),
+        appRepository.installedApps
+    ) { pageEntities, homeEntities, folderEntities, folderItemEntities, apps ->
+        val appByKey = apps.associateBy { it.componentKey }
+        val folderById = folderEntities.associateBy { it.id }
+        val folderMembersById = folderItemEntities
+            .groupBy { it.folderId }
+            .mapValues { (_, list) ->
+                list.sortedBy { it.sortOrder }
+                    .mapNotNull { appByKey[it.componentKey] }
+            }
+
+        val pages = pageEntities.sortedBy { it.position }.map {
+            LauncherPage(id = it.id, position = it.position)
+        }
+
+        val resolvedItems = homeEntities.mapNotNull { entity ->
+            when (entity.itemType) {
+                HomeItemEntity.TYPE_APP -> {
+                    val key = entity.componentKey ?: return@mapNotNull null
+                    val app = appByKey[key] ?: return@mapNotNull null
+                    HomeItem.App(
+                        id = entity.id,
+                        isDock = entity.isDock,
+                        pageId = entity.pageId,
+                        cellIndex = entity.cellIndex,
+                        app = app
+                    )
+                }
+                HomeItemEntity.TYPE_FOLDER -> {
+                    val folderId = entity.folderId ?: return@mapNotNull null
+                    val folder = folderById[folderId] ?: return@mapNotNull null
+                    val members = folderMembersById[folderId].orEmpty()
+                    if (members.isEmpty()) return@mapNotNull null
+                    HomeItem.Folder(
+                        id = folder.id,
+                        isDock = entity.isDock,
+                        pageId = entity.pageId,
+                        cellIndex = entity.cellIndex,
+                        title = folder.title,
+                        apps = members
+                    )
+                }
+                HomeItemEntity.TYPE_WIDGET -> {
+                    val widgetId = entity.appWidgetId ?: return@mapNotNull null
+                    val info = widgetHostManager.getAppWidgetInfo(widgetId)
+                    val pkg = info?.provider?.packageName.orEmpty()
+                    val label = info?.let { widgetInfo ->
+                        runCatching { widgetInfo.loadLabel(appRepository.packageManager) }.getOrNull()
+                    }.orEmpty()
+                    HomeItem.Widget(
+                        id = entity.id,
+                        isDock = false,
+                        pageId = entity.pageId,
+                        cellIndex = entity.cellIndex,
+                        appWidgetId = widgetId,
+                        spanX = entity.spanX.coerceAtLeast(1),
+                        spanY = entity.spanY.coerceAtLeast(1),
+                        providerPackage = pkg,
+                        providerLabel = label
+                    )
+                }
+                else -> null
+            }
+        }
+
+        val pageItems = pages.associate { page ->
+            page.id to resolvedItems
+                .filter { !it.isDock && it.pageId == page.id }
+                .sortedBy { it.cellIndex }
+        }
+        val dockItems = resolvedItems
+            .filter { it.isDock }
+            .sortedBy { it.cellIndex }
+
+        LauncherLayoutSnapshot(
+            pages = pages,
+            pageItems = pageItems,
+            dockItems = dockItems
+        )
+    }
+
+    suspend fun initializeAndSeedIfNeeded() {
+        val apps = appRepository.refreshApps()
+        val existingCount = dao.getPageCount()
+        if (existingCount == 0) {
+            val currentSettings = settingsStore.settings.first()
+            seedDefaultLayout(apps, currentSettings)
+        }
+    }
+
+    suspend fun handlePackageRemoved(packageName: String) {
+        dao.pruneRemovedPackage(packageName)
+        // Clean up orphaned widget IDs whose provider was uninstalled
+        val allEntities = dao.getHomeItemsOnce().filter { it.itemType == HomeItemEntity.TYPE_WIDGET }
+        allEntities.forEach { entity ->
+            val widgetId = entity.appWidgetId ?: return@forEach
+            val info = widgetHostManager.getAppWidgetInfo(widgetId)
+            if (info == null || info.provider.packageName == packageName) {
+                dao.deleteHomeItemById(entity.id)
+                widgetHostManager.deleteAppWidgetId(widgetId)
+            }
+        }
+    }
+
+    suspend fun resetLayout() {
+        val apps = appRepository.installedApps.value.ifEmpty { appRepository.refreshApps() }
+        val currentSettings = settingsStore.settings.first()
+        val removedWidgetIds = seedDefaultLayout(apps, currentSettings)
+        widgetHostManager.deleteAppWidgetIds(removedWidgetIds)
+    }
+
+    private suspend fun seedDefaultLayout(apps: List<AppInfo>, settings: LauncherSettings): List<Int> {
+        if (apps.isEmpty()) {
+            return dao.replaceAllLayout(
+                pageCount = 2,
+                dockComponents = emptyList(),
+                pageComponents = emptyMap()
+            )
+        }
+
+        val dockPriorityKeywords = listOf(
+            "phone", "dialer", "messages", "messaging", "sms",
+            "chrome", "browser", "camera", "settings", "gallery", "photos"
+        )
+
+        val pickedDock = mutableListOf<AppInfo>()
+        for (keyword in dockPriorityKeywords) {
+            if (pickedDock.size >= settings.dockSize) break
+            val match = apps.firstOrNull { app ->
+                app !in pickedDock &&
+                    (app.label.lowercase().contains(keyword) ||
+                        app.packageName.lowercase().contains(keyword))
+            }
+            if (match != null) pickedDock.add(match)
+        }
+        for (app in apps) {
+            if (pickedDock.size >= settings.dockSize) break
+            if (app !in pickedDock) pickedDock.add(app)
+        }
+
+        val remaining = apps.filter { it !in pickedDock }
+        val firstPageCount = minOf(remaining.size, settings.columns * 2 + 2)
+        val page0 = remaining.take(firstPageCount).map { it.componentKey }
+        val page1 = remaining.drop(firstPageCount)
+            .take(settings.cellsPerPage)
+            .map { it.componentKey }
+
+        return dao.replaceAllLayout(
+            pageCount = 2,
+            dockComponents = pickedDock.map { it.componentKey },
+            pageComponents = mapOf(
+                0 to page0,
+                1 to page1
+            )
+        )
+    }
+
+    suspend fun addPage(): Long {
+        val current = dao.getPagesOnce()
+        val nextPosition = (current.maxOfOrNull { it.position } ?: -1) + 1
+        return dao.insertPage(LauncherPageEntity(position = nextPosition))
+    }
+
+    suspend fun removePage(pageId: Long) {
+        val removedWidgetIds = dao.removePageAndReindex(pageId)
+        widgetHostManager.deleteAppWidgetIds(removedWidgetIds)
+    }
+
+    suspend fun findWidgetPlacement(
+        spanX: Int,
+        spanY: Int,
+        preferredPageId: Long?,
+        preferredCellIndex: Int?
+    ): WidgetPlacement {
+        val settings = settingsStore.settings.first()
+        val clampedSpanX = spanX.coerceIn(1, settings.columns)
+        val clampedSpanY = spanY.coerceIn(1, settings.rows)
+        val pages = dao.getPagesOnce().sortedBy { it.position }
+        val homeEntities = dao.getHomeItemsOnce().filter { !it.isDock && it.pageId != null }
+        val itemsByPage = buildOccupiedMap(homeEntities, settings.columns, settings.rows)
+
+        val orderedPages = pages.sortedBy { if (it.id == preferredPageId) -1 else it.position }
+        for (page in orderedPages) {
+            val occupied = itemsByPage[page.id].orEmpty()
+            val prefCell = if (page.id == preferredPageId) preferredCellIndex else null
+            val foundCell = GridGeometry.findBestCellForSpan(
+                spanX = clampedSpanX,
+                spanY = clampedSpanY,
+                columns = settings.columns,
+                rows = settings.rows,
+                occupied = occupied,
+                preferredCellIndex = prefCell
+            )
+            if (foundCell != null) {
+                return WidgetPlacement(
+                    pageId = page.id,
+                    cellIndex = foundCell,
+                    spanX = clampedSpanX,
+                    spanY = clampedSpanY
+                )
+            }
+        }
+
+        // No contiguous space on existing pages — create a new page!
+        val newPageId = addPage()
+        return WidgetPlacement(
+            pageId = newPageId,
+            cellIndex = 0,
+            spanX = clampedSpanX,
+            spanY = clampedSpanY
+        )
+    }
+
+    suspend fun insertWidget(
+        appWidgetId: Int,
+        placement: WidgetPlacement
+    ): Long {
+        return dao.insertHomeItem(
+            HomeItemEntity(
+                isDock = false,
+                pageId = placement.pageId,
+                cellIndex = placement.cellIndex,
+                itemType = HomeItemEntity.TYPE_WIDGET,
+                appWidgetId = appWidgetId,
+                spanX = placement.spanX,
+                spanY = placement.spanY
+            )
+        )
+    }
+
+    suspend fun moveWidget(
+        widget: HomeItem.Widget,
+        targetPageId: Long,
+        targetCellIndex: Int
+    ): Boolean {
+        val settings = settingsStore.settings.first()
+        val (rawCol, rawRow) = GridGeometry.cellToColRow(targetCellIndex, settings.columns)
+        val clampedCol = rawCol.coerceIn(0, (settings.columns - widget.spanX).coerceAtLeast(0))
+        val clampedRow = rawRow.coerceIn(0, (settings.rows - widget.spanY).coerceAtLeast(0))
+
+        val homeEntities = dao.getHomeItemsOnce().filter {
+            !it.isDock && it.pageId == targetPageId && it.id != widget.id
+        }
+        val occupied = buildOccupiedMap(homeEntities, settings.columns, settings.rows)[targetPageId].orEmpty()
+        if (!GridGeometry.fitsAt(clampedCol, clampedRow, widget.spanX, widget.spanY, settings.columns, settings.rows, occupied)) {
+            return false
+        }
+        val newCell = GridGeometry.colRowToCell(clampedCol, clampedRow, settings.columns)
+        dao.updateWidgetPlacement(widget.id, targetPageId, newCell, widget.spanX, widget.spanY)
+        return true
+    }
+
+    suspend fun resizeWidget(
+        widget: HomeItem.Widget,
+        newCellIndex: Int,
+        newSpanX: Int,
+        newSpanY: Int
+    ): Boolean {
+        val pageId = widget.pageId ?: return false
+        val settings = settingsStore.settings.first()
+        val clampedX = newSpanX.coerceIn(1, settings.columns)
+        val clampedY = newSpanY.coerceIn(1, settings.rows)
+        val (col, row) = GridGeometry.cellToColRow(newCellIndex, settings.columns)
+        if (col < 0 || row < 0 || col + clampedX > settings.columns || row + clampedY > settings.rows) {
+            return false
+        }
+
+        val homeEntities = dao.getHomeItemsOnce().filter {
+            !it.isDock && it.pageId == pageId && it.id != widget.id
+        }
+        val occupied = buildOccupiedMap(homeEntities, settings.columns, settings.rows)[pageId].orEmpty()
+        if (!GridGeometry.fitsAt(col, row, clampedX, clampedY, settings.columns, settings.rows, occupied)) {
+            return false
+        }
+        dao.updateWidgetPlacement(widget.id, pageId, newCellIndex, clampedX, clampedY)
+        return true
+    }
+
+    suspend fun addAppToHome(app: AppInfo, preferredPageId: Long?) {
+        val settings = settingsStore.settings.first()
+        val pages = dao.getPagesOnce().sortedBy { it.position }
+        if (pages.isEmpty()) {
+            val newId = addPage()
+            dao.insertHomeItem(
+                HomeItemEntity(
+                    isDock = false,
+                    pageId = newId,
+                    cellIndex = 0,
+                    itemType = HomeItemEntity.TYPE_APP,
+                    componentKey = app.componentKey
+                )
+            )
+            return
+        }
+
+        val homeEntities = dao.getHomeItemsOnce().filter { !it.isDock && it.pageId != null }
+        val occupiedByPage = buildOccupiedMap(homeEntities, settings.columns, settings.rows)
+
+        val orderedPages = pages.sortedBy { if (it.id == preferredPageId) -1 else it.position }
+        for (page in orderedPages) {
+            val used = occupiedByPage[page.id].orEmpty()
+            val freeCell = (0 until settings.cellsPerPage).firstOrNull { it !in used }
+            if (freeCell != null) {
+                dao.insertHomeItem(
+                    HomeItemEntity(
+                        isDock = false,
+                        pageId = page.id,
+                        cellIndex = freeCell,
+                        itemType = HomeItemEntity.TYPE_APP,
+                        componentKey = app.componentKey
+                    )
+                )
+                return
+            }
+        }
+        val newPageId = addPage()
+        dao.insertHomeItem(
+            HomeItemEntity(
+                isDock = false,
+                pageId = newPageId,
+                cellIndex = 0,
+                itemType = HomeItemEntity.TYPE_APP,
+                componentKey = app.componentKey
+            )
+        )
+    }
+
+    suspend fun removeHomeItem(item: HomeItem) {
+        when (item) {
+            is HomeItem.Folder -> {
+                val entity = findEntityForItem(item) ?: return
+                dao.deleteHomeItemById(entity.id)
+                dao.deleteFolderById(item.id)
+            }
+            is HomeItem.Widget -> {
+                dao.deleteHomeItemById(item.id)
+                widgetHostManager.deleteAppWidgetId(item.appWidgetId)
+            }
+            is HomeItem.App -> {
+                dao.deleteHomeItemById(item.id)
+            }
+        }
+    }
+
+    suspend fun moveItem(
+        source: HomeItem,
+        targetIsDock: Boolean,
+        targetPageId: Long?,
+        targetCellIndex: Int
+    ) {
+        if (source is HomeItem.Widget) {
+            if (!targetIsDock && targetPageId != null) {
+                moveWidget(source, targetPageId, targetCellIndex)
+            }
+            return
+        }
+        val entity = findEntityForItem(source) ?: return
+        // Ensure we never drop an app onto a cell occupied by a widget
+        if (!targetIsDock && targetPageId != null) {
+            val settings = settingsStore.settings.first()
+            val otherEntities = dao.getHomeItemsOnce().filter {
+                !it.isDock && it.pageId == targetPageId && it.itemType == HomeItemEntity.TYPE_WIDGET
+            }
+            val widgetCells = buildOccupiedMap(otherEntities, settings.columns, settings.rows)[targetPageId].orEmpty()
+            if (targetCellIndex in widgetCells) return
+        }
+        dao.moveItemToEmptyCell(entity.id, targetIsDock, targetPageId, targetCellIndex)
+    }
+
+    suspend fun dropItemOnItem(
+        source: HomeItem,
+        target: HomeItem,
+        defaultFolderTitle: String
+    ): Long? {
+        if (source is HomeItem.Widget || target is HomeItem.Widget) return null
+        val sourceEntity = findEntityForItem(source) ?: return null
+        val targetEntity = findEntityForItem(target) ?: return null
+        if (sourceEntity.id == targetEntity.id) return null
+
+        return when {
+            source is HomeItem.App && target is HomeItem.App -> {
+                dao.createFolderFromTwoApps(sourceEntity.id, targetEntity.id, defaultFolderTitle)
+            }
+            source is HomeItem.App && target is HomeItem.Folder -> {
+                val added = dao.addAppItemToFolder(sourceEntity.id, targetEntity.id)
+                if (added) target.id else null
+            }
+            else -> {
+                dao.moveItemToEmptyCell(
+                    sourceEntity.id,
+                    targetEntity.isDock,
+                    targetEntity.pageId,
+                    targetEntity.cellIndex
+                )
+                null
+            }
+        }
+    }
+
+    suspend fun moveAppOutOfFolder(
+        folderId: Long,
+        app: AppInfo,
+        targetIsDock: Boolean,
+        targetPageId: Long?,
+        targetCellIndex: Int
+    ) {
+        dao.moveAppOutOfFolder(folderId, app.componentKey, targetIsDock, targetPageId, targetCellIndex)
+    }
+
+    suspend fun moveAppFromFolderToFirstFreeHomeCell(folderId: Long, app: AppInfo) {
+        val settings = settingsStore.settings.first()
+        val pages = dao.getPagesOnce().sortedBy { it.position }
+        val homeEntities = dao.getHomeItemsOnce().filter { !it.isDock && it.pageId != null }
+        val occupied = buildOccupiedMap(homeEntities, settings.columns, settings.rows)
+
+        for (page in pages) {
+            val used = occupied[page.id].orEmpty()
+            val freeCell = (0 until settings.cellsPerPage).firstOrNull { it !in used }
+            if (freeCell != null) {
+                dao.moveAppOutOfFolder(folderId, app.componentKey, false, page.id, freeCell)
+                return
+            }
+        }
+        val newPageId = addPage()
+        dao.moveAppOutOfFolder(folderId, app.componentKey, false, newPageId, 0)
+    }
+
+    suspend fun renameFolder(folderId: Long, newTitle: String) {
+        val trimmed = newTitle.trim().ifEmpty { "Folder" }
+        dao.renameFolder(folderId, trimmed)
+    }
+
+    suspend fun dissolveFolder(folderId: Long) {
+        val settings = settingsStore.settings.first()
+        dao.dissolveFolder(folderId, settings.columns, settings.rows)
+    }
+
+    private fun buildOccupiedMap(
+        entities: List<HomeItemEntity>,
+        columns: Int,
+        rows: Int
+    ): Map<Long, Set<Int>> {
+        val map = mutableMapOf<Long, MutableSet<Int>>()
+        for (entity in entities) {
+            val pageId = entity.pageId ?: continue
+            val set = map.getOrPut(pageId) { mutableSetOf() }
+            if (entity.itemType == HomeItemEntity.TYPE_WIDGET) {
+                val (col, row) = GridGeometry.cellToColRow(entity.cellIndex, columns)
+                for (r in row until (row + entity.spanY).coerceAtMost(rows)) {
+                    for (c in col until (col + entity.spanX).coerceAtMost(columns)) {
+                        set.add(GridGeometry.colRowToCell(c, r, columns))
+                    }
+                }
+            } else {
+                set.add(entity.cellIndex)
+            }
+        }
+        return map
+    }
+
+    private suspend fun findEntityForItem(item: HomeItem): HomeItemEntity? {
+        return when (item) {
+            is HomeItem.App -> dao.getHomeItemById(item.id)
+            is HomeItem.Widget -> dao.getHomeItemById(item.id)
+            is HomeItem.Folder -> dao.getHomeItemsOnce().firstOrNull {
+                it.itemType == HomeItemEntity.TYPE_FOLDER && it.folderId == item.id
+            }
+        }
+    }
+
+    // Settings updates
+    suspend fun setColumns(columns: Int) = settingsStore.updateColumns(columns)
+    suspend fun setRows(rows: Int) = settingsStore.updateRows(rows)
+    suspend fun setDockSize(size: Int) = settingsStore.updateDockSize(size)
+    suspend fun setShowLabels(show: Boolean) = settingsStore.updateShowLabels(show)
+    suspend fun setIconScale(scale: Float) = settingsStore.updateIconScale(scale)
+    suspend fun setDarkMode(dark: Boolean) = settingsStore.updateDarkMode(dark)
+    suspend fun setClock24h(is24h: Boolean) = settingsStore.updateClock24h(is24h)
+    suspend fun setWallpaper(style: WallpaperStyle) = settingsStore.updateWallpaper(style)
+}

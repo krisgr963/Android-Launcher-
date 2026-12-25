@@ -1,0 +1,6 @@
+{
+  "name": "Slate Launcher",
+  "description": "A customizable dark-first Android home screen launcher with multi-page grids, persistent dock, instant app search, drag-and-drop folders, and local Room/DataStore persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

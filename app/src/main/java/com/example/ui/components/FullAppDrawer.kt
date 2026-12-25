@@ -1,0 +1,827 @@
+package com.example.ui.components
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.DeleteOutline
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.LockOpen
+import androidx.compose.material.icons.outlined.PauseCircleOutline
+import androidx.compose.material.icons.outlined.PlayCircleOutline
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.VisibilityOff
+import androidx.compose.material.icons.outlined.WorkOutline
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.R
+import com.example.model.AppInfo
+import com.example.model.DrawerTab
+import com.example.model.ProfileStatus
+import com.example.model.UserProfileType
+import com.example.ui.theme.GlassBackdropBox
+import com.example.ui.theme.LocalGlassTokens
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
+
+private sealed interface ActiveDrawerTab {
+    data object All : ActiveDrawerTab
+    data object Favorites : ActiveDrawerTab
+    data object Work : ActiveDrawerTab
+    data object Private : ActiveDrawerTab
+    data class Custom(val tabId: Long) : ActiveDrawerTab
+}
+
+private val ALPHABET = listOf("#") + ('A'..'Z').map { it.toString() }
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun FullAppDrawer(
+    visible: Boolean,
+    apps: List<AppInfo>,
+    icons: Map<String, ImageBitmap>,
+    drawerTabs: List<DrawerTab>,
+    profileStatus: ProfileStatus,
+    columns: Int,
+    autoFocusSearch: Boolean,
+    onDismiss: () -> Unit,
+    onAppClick: (AppInfo) -> Unit,
+    onAppLongClick: (AppInfo) -> Unit,
+    onOpenHiddenApps: () -> Unit,
+    onCreateTab: (String) -> Unit,
+    onDeleteTab: (Long) -> Unit,
+    onToggleAppInTab: (Long, String) -> Unit,
+    onToggleWorkPaused: (Boolean) -> Unit,
+    onTogglePrivateLocked: (Boolean) -> Unit
+) {
+    if (visible) {
+        BackHandler { onDismiss() }
+    }
+
+    AnimatedVisibility(
+        visible = visible,
+        enter = fadeIn() + slideInVertically(initialOffsetY = { it / 5 }),
+        exit = fadeOut() + slideOutVertically(targetOffsetY = { it / 5 })
+    ) {
+        val glass = LocalGlassTokens.current
+        val keyboard = LocalSoftwareKeyboardController.current
+        val scope = rememberCoroutineScope()
+        val focusRequester = remember { FocusRequester() }
+        val gridState = rememberLazyGridState()
+
+        var query by remember { mutableStateOf("") }
+        var activeTab by remember { mutableStateOf<ActiveDrawerTab>(ActiveDrawerTab.All) }
+        var showCreateTabDialog by remember { mutableStateOf(false) }
+        var editingCustomTab by remember { mutableStateOf<DrawerTab?>(null) }
+        var activeFastScrollLetter by remember { mutableStateOf<String?>(null) }
+        var fastScrollPointerY by remember { mutableFloatStateOf(0f) }
+
+        // Keep activeTab valid if a custom tab was deleted or work/private removed
+        LaunchedEffect(drawerTabs, profileStatus) {
+            when (val current = activeTab) {
+                is ActiveDrawerTab.Custom -> {
+                    if (drawerTabs.none { it.id == current.tabId }) {
+                        activeTab = ActiveDrawerTab.All
+                    }
+                }
+                ActiveDrawerTab.Work -> if (!profileStatus.hasWorkProfile) activeTab = ActiveDrawerTab.All
+                ActiveDrawerTab.Private -> if (!profileStatus.hasPrivateSpace) activeTab = ActiveDrawerTab.All
+                else -> Unit
+            }
+        }
+
+        LaunchedEffect(visible, autoFocusSearch) {
+            if (visible && autoFocusSearch) {
+                delay(180L)
+                runCatching { focusRequester.requestFocus() }
+            } else if (!visible) {
+                query = ""
+            }
+        }
+
+        val visibleApps = remember(apps, query, activeTab, drawerTabs) {
+            val nonHidden = apps.filter { !it.isHidden }
+            val trimmed = query.trim()
+            val baseList = if (trimmed.isNotEmpty()) {
+                nonHidden.filter { app ->
+                    app.displayLabel.contains(trimmed, ignoreCase = true) ||
+                        app.label.contains(trimmed, ignoreCase = true) ||
+                        app.packageName.contains(trimmed, ignoreCase = true)
+                }
+            } else {
+                when (val tab = activeTab) {
+                    ActiveDrawerTab.All -> nonHidden.filter { it.profileType == UserProfileType.PERSONAL }
+                    ActiveDrawerTab.Favorites -> nonHidden.filter { it.isFavorite }
+                    ActiveDrawerTab.Work -> nonHidden.filter { it.profileType == UserProfileType.WORK }
+                    ActiveDrawerTab.Private -> nonHidden.filter { it.profileType == UserProfileType.PRIVATE }
+                    is ActiveDrawerTab.Custom -> {
+                        val custom = drawerTabs.firstOrNull { it.id == tab.tabId }
+                        val keys = custom?.appKeys.orEmpty()
+                        nonHidden.filter { it.componentKey in keys }
+                    }
+                }
+            }
+            baseList.sortedBy { it.displayLabel.lowercase() }
+        }
+
+        // Map first letter -> first index in visibleApps for A-Z fast scroll
+        val letterIndexMap = remember(visibleApps) {
+            val map = mutableMapOf<String, Int>()
+            visibleApps.forEachIndexed { idx, app ->
+                val ch = app.displayLabel.firstOrNull()?.uppercaseChar()
+                val key = if (ch != null && ch in 'A'..'Z') ch.toString() else "#"
+                map.putIfAbsent(key, idx)
+            }
+            map
+        }
+
+        GlassBackdropBox(
+            surfaceColor = glass.drawerBackground.copy(alpha = 1f),
+            shape = RoundedCornerShape(0.dp),
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("full_app_drawer")
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                // Top handle & actions row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 20.dp, end = 8.dp, top = 6.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = stringResource(R.string.all_apps),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = MaterialTheme.colorScheme.onBackground
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = {
+                                keyboard?.hide()
+                                onOpenHiddenApps()
+                            },
+                            modifier = Modifier.testTag("drawer_hidden_apps_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.VisibilityOff,
+                                contentDescription = stringResource(R.string.hidden_apps_title),
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        IconButton(
+                            onClick = {
+                                keyboard?.hide()
+                                onDismiss()
+                            },
+                            modifier = Modifier.testTag("drawer_close_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.KeyboardArrowDown,
+                                contentDescription = stringResource(R.string.action_close),
+                                tint = MaterialTheme.colorScheme.onBackground,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                    }
+                }
+
+                // Dedicated search bar
+                val searchShape = RoundedCornerShape(24.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp)
+                        .heightIn(min = 50.dp)
+                        .clip(searchShape)
+                        .background(MaterialTheme.colorScheme.surfaceVariant)
+                        .border(1.dp, glass.glassBorder, searchShape)
+                        .padding(start = 16.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Box(modifier = Modifier.weight(1f)) {
+                        if (query.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.search_apps_hint),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        BasicTextField(
+                            value = query,
+                            onValueChange = { query = it },
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                color = MaterialTheme.colorScheme.onSurface
+                            ),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(
+                                onSearch = {
+                                    visibleApps.firstOrNull()?.let { top ->
+                                        keyboard?.hide()
+                                        onDismiss()
+                                        onAppClick(top)
+                                    }
+                                }
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester)
+                                .testTag("drawer_search_input")
+                        )
+                    }
+                    if (query.isNotEmpty()) {
+                        IconButton(onClick = { query = "" }) {
+                            Icon(
+                                imageVector = Icons.Outlined.Close,
+                                contentDescription = stringResource(R.string.clear_search),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Tabs / Categories bar
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilterChip(
+                        selected = activeTab == ActiveDrawerTab.All,
+                        onClick = { activeTab = ActiveDrawerTab.All },
+                        label = { Text(stringResource(R.string.drawer_tab_all)) },
+                        modifier = Modifier.testTag("drawer_tab_all")
+                    )
+                    FilterChip(
+                        selected = activeTab == ActiveDrawerTab.Favorites,
+                        onClick = { activeTab = ActiveDrawerTab.Favorites },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.StarOutline,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(stringResource(R.string.drawer_tab_favorites)) },
+                        modifier = Modifier.testTag("drawer_tab_favorites")
+                    )
+                    if (profileStatus.hasWorkProfile) {
+                        FilterChip(
+                            selected = activeTab == ActiveDrawerTab.Work,
+                            onClick = { activeTab = ActiveDrawerTab.Work },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = Icons.Outlined.WorkOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.drawer_tab_work)) },
+                            modifier = Modifier.testTag("drawer_tab_work")
+                        )
+                    }
+                    if (profileStatus.hasPrivateSpace) {
+                        FilterChip(
+                            selected = activeTab == ActiveDrawerTab.Private,
+                            onClick = { activeTab = ActiveDrawerTab.Private },
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = if (profileStatus.isPrivateLocked) Icons.Outlined.Lock else Icons.Outlined.LockOpen,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            },
+                            label = { Text(stringResource(R.string.drawer_tab_private)) },
+                            modifier = Modifier.testTag("drawer_tab_private")
+                        )
+                    }
+                    drawerTabs.forEach { tab ->
+                        val isSelected = activeTab == ActiveDrawerTab.Custom(tab.id)
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { activeTab = ActiveDrawerTab.Custom(tab.id) },
+                            label = { Text(tab.title) },
+                            modifier = Modifier.testTag("drawer_tab_custom_${tab.id}")
+                        )
+                    }
+                    FilterChip(
+                        selected = false,
+                        onClick = { showCreateTabDialog = true },
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.Outlined.Add,
+                                contentDescription = stringResource(R.string.drawer_new_tab),
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = { Text(stringResource(R.string.drawer_new_tab)) },
+                        modifier = Modifier.testTag("drawer_add_tab_button")
+                    )
+                }
+
+                // Contextual tab toolbar (Work Pause/Resume, Private Lock/Unlock, Custom Tab Edit/Delete)
+                when (val current = activeTab) {
+                    ActiveDrawerTab.Work -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (profileStatus.isWorkPaused) {
+                                    stringResource(R.string.profile_work_paused_hint)
+                                } else {
+                                    stringResource(R.string.apps_count, visibleApps.size)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { onToggleWorkPaused(!profileStatus.isWorkPaused) },
+                                modifier = Modifier.testTag("toggle_work_profile_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (profileStatus.isWorkPaused) Icons.Outlined.PlayCircleOutline else Icons.Outlined.PauseCircleOutline,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (profileStatus.isWorkPaused) stringResource(R.string.profile_resume_work)
+                                    else stringResource(R.string.profile_pause_work)
+                                )
+                            }
+                        }
+                    }
+                    ActiveDrawerTab.Private -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = if (profileStatus.isPrivateLocked) {
+                                    stringResource(R.string.profile_private_locked_hint)
+                                } else {
+                                    stringResource(R.string.apps_count, visibleApps.size)
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = { onTogglePrivateLocked(!profileStatus.isPrivateLocked) },
+                                modifier = Modifier.testTag("toggle_private_space_button")
+                            ) {
+                                Icon(
+                                    imageVector = if (profileStatus.isPrivateLocked) Icons.Outlined.LockOpen else Icons.Outlined.Lock,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    if (profileStatus.isPrivateLocked) stringResource(R.string.profile_unlock_private)
+                                    else stringResource(R.string.profile_lock_private)
+                                )
+                            }
+                        }
+                    }
+                    is ActiveDrawerTab.Custom -> {
+                        val tab = drawerTabs.firstOrNull { it.id == current.tabId }
+                        if (tab != null) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TextButton(onClick = { editingCustomTab = tab }) {
+                                    Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(stringResource(R.string.drawer_manage_tab_apps))
+                                }
+                                IconButton(
+                                    onClick = { onDeleteTab(tab.id) },
+                                    modifier = Modifier.testTag("delete_custom_tab_${tab.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.DeleteOutline,
+                                        contentDescription = stringResource(R.string.drawer_delete_tab),
+                                        tint = MaterialTheme.colorScheme.error,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    else -> Spacer(modifier = Modifier.height(6.dp))
+                }
+
+                // Grid + Alphabetical A-Z fast-scrollbar
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f)
+                ) {
+                    if (visibleApps.isEmpty()) {
+                        val emptyMsg = when (activeTab) {
+                            ActiveDrawerTab.Favorites -> stringResource(R.string.drawer_no_favorites)
+                            ActiveDrawerTab.Private -> if (profileStatus.isPrivateLocked) {
+                                stringResource(R.string.profile_private_locked_hint)
+                            } else stringResource(R.string.no_apps_found)
+                            ActiveDrawerTab.Work -> if (profileStatus.isWorkPaused) {
+                                stringResource(R.string.profile_work_paused_hint)
+                            } else stringResource(R.string.no_apps_found)
+                            is ActiveDrawerTab.Custom -> stringResource(R.string.drawer_no_tab_apps)
+                            ActiveDrawerTab.All -> stringResource(R.string.no_apps_found)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 32.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                Text(
+                                    text = emptyMsg,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (activeTab == ActiveDrawerTab.Private && profileStatus.isPrivateLocked) {
+                                    Spacer(modifier = Modifier.height(14.dp))
+                                    Button(onClick = { onTogglePrivateLocked(false) }) {
+                                        Text(stringResource(R.string.profile_unlock_private))
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(columns),
+                            contentPadding = PaddingValues(start = 12.dp, end = 34.dp, top = 6.dp, bottom = 28.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxSize()
+                        ) {
+                            items(visibleApps, key = { it.componentKey }) { app ->
+                                Column(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .combinedClickable(
+                                            onClick = {
+                                                keyboard?.hide()
+                                                onDismiss()
+                                                onAppClick(app)
+                                            },
+                                            onLongClick = { onAppLongClick(app) }
+                                        )
+                                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                                        .testTag("drawer_app_${app.packageName}"),
+                                    horizontalAlignment = Alignment.CenterHorizontally
+                                ) {
+                                    AppIconImage(
+                                        app = app,
+                                        iconBitmap = icons[app.componentKey],
+                                        size = 54.dp
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Text(
+                                        text = app.displayLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onBackground,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+                        }
+
+                        // Alphabetical A-Z fast scrollbar
+                        if (query.isEmpty() && visibleApps.size >= 8) {
+                            AlphabetFastScroller(
+                                availableLetters = letterIndexMap.keys,
+                                activeLetter = activeFastScrollLetter,
+                                onLetterSelected = { letter, yPx ->
+                                    activeFastScrollLetter = letter
+                                    fastScrollPointerY = yPx
+                                    val targetIdx = letterIndexMap[letter]
+                                        ?: letterIndexMap.entries.firstOrNull { it.key >= letter }?.value
+                                    if (targetIdx != null) {
+                                        scope.launch { gridState.scrollToItem(targetIdx) }
+                                    }
+                                },
+                                onRelease = { activeFastScrollLetter = null },
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 4.dp, top = 8.dp, bottom = 12.dp)
+                            )
+                        }
+
+                        // Floating letter preview bubble while scrubbing A-Z
+                        val bubbleLetter = activeFastScrollLetter
+                        if (bubbleLetter != null) {
+                            val offsetPx = (fastScrollPointerY - with(LocalDensity.current) { 28.dp.toPx() }).roundToInt()
+                                .coerceAtLeast(0)
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(end = 46.dp)
+                                    .offset { IntOffset(x = 0, y = offsetPx) }
+                                    .size(56.dp)
+                                    .shadow(12.dp, CircleShape)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = bubbleLetter,
+                                    style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (showCreateTabDialog) {
+                CreateTabDialog(
+                    onDismiss = { showCreateTabDialog = false },
+                    onCreate = { name ->
+                        onCreateTab(name)
+                        showCreateTabDialog = false
+                    }
+                )
+            }
+
+            val editTab = editingCustomTab
+            if (editTab != null) {
+                EditDrawerTabAppsDialog(
+                    tab = drawerTabs.firstOrNull { it.id == editTab.id } ?: editTab,
+                    allApps = apps.filter { !it.isHidden },
+                    icons = icons,
+                    onToggleApp = { key -> onToggleAppInTab(editTab.id, key) },
+                    onDismiss = { editingCustomTab = null }
+                )
+            }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AlphabetFastScroller(
+    availableLetters: Set<String>,
+    activeLetter: String?,
+    onLetterSelected: (String, Float) -> Unit,
+    onRelease: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var heightPx by remember { mutableFloatStateOf(1f) }
+
+    fun letterForY(y: Float): String {
+        val ratio = (y / heightPx).coerceIn(0f, 0.9999f)
+        val index = (ratio * ALPHABET.size).toInt().coerceIn(0, ALPHABET.lastIndex)
+        return ALPHABET[index]
+    }
+
+    Column(
+        modifier = modifier
+            .width(26.dp)
+            .fillMaxHeight()
+            .onSizeChanged { heightPx = it.height.toFloat().coerceAtLeast(1f) }
+            .pointerInput(availableLetters) {
+                detectTapGestures { offset ->
+                    onLetterSelected(letterForY(offset.y), offset.y)
+                    onRelease()
+                }
+            }
+            .pointerInput(availableLetters) {
+                detectVerticalDragGestures(
+                    onDragStart = { offset ->
+                        onLetterSelected(letterForY(offset.y), offset.y)
+                    },
+                    onVerticalDrag = { change, _ ->
+                        change.consume()
+                        onLetterSelected(letterForY(change.position.y), change.position.y)
+                    },
+                    onDragEnd = onRelease,
+                    onDragCancel = onRelease
+                )
+            }
+            .testTag("drawer_alphabet_scroller"),
+        verticalArrangement = Arrangement.SpaceEvenly,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        ALPHABET.forEach { letter ->
+            val isPresent = letter in availableLetters
+            val isActive = letter == activeLetter
+            Text(
+                text = letter,
+                fontSize = if (isActive) 11.sp else 9.sp,
+                fontWeight = if (isActive || isPresent) FontWeight.SemiBold else FontWeight.Normal,
+                color = when {
+                    isActive -> MaterialTheme.colorScheme.primary
+                    isPresent -> MaterialTheme.colorScheme.onBackground.copy(alpha = 0.85f)
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.30f)
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreateTabDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.drawer_new_tab)) },
+        text = {
+            OutlinedTextField(
+                value = name,
+                onValueChange = { name = it },
+                singleLine = true,
+                placeholder = { Text(stringResource(R.string.drawer_tab_name_hint)) },
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("new_tab_name_input")
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    if (name.trim().isNotEmpty()) onCreate(name.trim())
+                },
+                modifier = Modifier.testTag("confirm_create_tab_button")
+            ) {
+                Text(stringResource(R.string.drawer_create_tab))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+        }
+    )
+}
+
+@Composable
+private fun EditDrawerTabAppsDialog(
+    tab: DrawerTab,
+    allApps: List<AppInfo>,
+    icons: Map<String, ImageBitmap>,
+    onToggleApp: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(tab.title) },
+        text = {
+            androidx.compose.foundation.lazy.LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 360.dp)
+            ) {
+                items(allApps.size) { index ->
+                    val app = allApps[index]
+                    val checked = app.componentKey in tab.appKeys
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleApp(app.componentKey) }
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        AppIconImage(app = app, iconBitmap = icons[app.componentKey], size = 34.dp)
+                        Spacer(modifier = Modifier.width(12.dp))
+                        Text(
+                            text = app.displayLabel,
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Checkbox(checked = checked, onCheckedChange = { onToggleApp(app.componentKey) })
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_done)) }
+        }
+    )
+}

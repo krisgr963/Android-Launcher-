@@ -6,14 +6,99 @@ enum class WallpaperStyle {
     MINIMAL
 }
 
+enum class ThemeMode {
+    DARK_GRAY,
+    AMOLED,
+    LIGHT,
+    FOLLOW_SYSTEM
+}
+
+enum class AccentStyle {
+    DYNAMIC,
+    CYAN,
+    INDIGO,
+    EMERALD,
+    AMBER,
+    ROSE
+}
+
+enum class IconShapeStyle {
+    CIRCLE,
+    SQUIRCLE,
+    ROUNDED_SQUARE,
+    TEARDROP
+}
+
+enum class BadgeStyle {
+    OFF,
+    DOT,
+    COUNT
+}
+
+enum class UserProfileType {
+    PERSONAL,
+    WORK,
+    PRIVATE
+}
+
+enum class GestureAction {
+    APP_DRAWER,
+    SEARCH,
+    NOTIFICATION_SHADE,
+    LOCK_SCREEN,
+    NONE
+}
+
+data class IconPackInfo(
+    val packageName: String,
+    val label: String
+)
+
+data class IconPackEntry(
+    val drawableName: String,
+    val label: String
+)
+
 data class AppInfo(
     val packageName: String,
     val activityName: String,
-    val label: String
+    val label: String,
+    val customLabel: String? = null,
+    val userSerialNumber: Long = 0L,
+    val profileType: UserProfileType = UserProfileType.PERSONAL,
+    val isFavorite: Boolean = false,
+    val isHidden: Boolean = false,
+    val customIconPackPkg: String? = null,
+    val customIconName: String? = null
 ) {
+    /**
+     * Keeps personal profile keys identical to Phase 1/2 ("pkg/activity") for backward
+     * compatibility with persisted Room records, while disambiguating Work & Private profiles.
+     */
     val componentKey: String
-        get() = "$packageName/$activityName"
+        get() = if (userSerialNumber == 0L) {
+            "$packageName/$activityName"
+        } else {
+            "$userSerialNumber:$packageName/$activityName"
+        }
+
+    val displayLabel: String
+        get() = customLabel?.takeIf { it.isNotBlank() } ?: label
 }
+
+data class AppShortcutInfo(
+    val id: String,
+    val packageName: String,
+    val label: String,
+    val userSerialNumber: Long
+)
+
+data class DrawerTab(
+    val id: Long,
+    val title: String,
+    val sortOrder: Int,
+    val appKeys: Set<String>
+)
 
 data class LauncherPage(
     val id: Long,
@@ -59,20 +144,168 @@ sealed interface HomeItem {
 data class LauncherSettings(
     val columns: Int = 4,
     val rows: Int = 5,
+    val drawerColumns: Int = 4,
     val dockSize: Int = 5,
     val showLabels: Boolean = true,
     val iconScale: Float = 1.0f,
-    val darkMode: Boolean = true,
+    val iconShape: IconShapeStyle = IconShapeStyle.ROUNDED_SQUARE,
+    val fontScale: Float = 1.0f,
+    val themeMode: ThemeMode = ThemeMode.DARK_GRAY,
+    val accentStyle: AccentStyle = AccentStyle.CYAN,
+    val blurEnabled: Boolean = true,
+    val glassOpacity: Float = 0.72f,
+    val desktopLocked: Boolean = false,
     val is24HourClock: Boolean = false,
-    val wallpaper: WallpaperStyle = WallpaperStyle.OBSIDIAN
+    val wallpaper: WallpaperStyle = WallpaperStyle.OBSIDIAN,
+    val iconPackPackage: String? = null,
+    val badgeStyle: BadgeStyle = BadgeStyle.COUNT,
+    val autoFocusDrawerSearch: Boolean = false,
+    val hiddenAppsBiometricLock: Boolean = false,
+    val dashboardEnabled: Boolean = true,
+    val swipeUpAction: GestureAction = GestureAction.APP_DRAWER,
+    val swipeDownAction: GestureAction = GestureAction.NOTIFICATION_SHADE,
+    val doubleTapAction: GestureAction = GestureAction.SEARCH
 ) {
     val cellsPerPage: Int
         get() = columns * rows
+
+    val darkMode: Boolean
+        get() = themeMode != ThemeMode.LIGHT
 }
 
-data class WidgetSpan(
-    val spanX: Int,
-    val spanY: Int
+enum class SystemCommandType {
+    WIFI,
+    BLUETOOTH,
+    FLASHLIGHT,
+    SETTINGS,
+    BATTERY,
+    ALARM
+}
+
+data class SystemCommandMatch(
+    val type: SystemCommandType,
+    val isActive: Boolean = false
+)
+
+data class MathEvalResult(
+    val expression: String,
+    val formattedResult: String
+)
+
+data class AppShortcutMatch(
+    val shortcut: AppShortcutInfo,
+    val parentApp: AppInfo
+)
+
+data class ContactMatch(
+    val id: String,
+    val displayName: String,
+    val phoneNumber: String
+)
+
+enum class AiProviderType {
+    OFFLINE_ONLY,
+    GEMINI_BYOK,
+    OPENAI_COMPATIBLE
+}
+
+enum class AiErrorKind {
+    DISABLED,
+    MISSING_KEY,
+    MISSING_URL,
+    INSECURE_URL,
+    INVALID_URL,
+    OFFLINE,
+    TIMEOUT,
+    HTTP_ERROR,
+    PARSE_ERROR,
+    EMPTY_NOTES,
+    GENERIC
+}
+
+data class AiConfig(
+    val provider: AiProviderType = AiProviderType.OFFLINE_ONLY,
+    val geminiModel: String = DEFAULT_GEMINI_MODEL,
+    val openAiBaseUrl: String = "",
+    val openAiModel: String = DEFAULT_OPENAI_MODEL,
+    val hasGeminiKey: Boolean = false,
+    val hasOpenAiKey: Boolean = false
+) {
+    companion object {
+        const val DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+        const val DEFAULT_OPENAI_MODEL = "llama3.2"
+    }
+}
+
+sealed interface AiResponseState {
+    data object Idle : AiResponseState
+    data class Loading(val query: String) : AiResponseState
+    data class Success(
+        val query: String,
+        val answer: String,
+        val isOfflineIntent: Boolean = false
+    ) : AiResponseState
+    data class Error(
+        val query: String,
+        val errorKind: AiErrorKind,
+        val httpCode: Int? = null
+    ) : AiResponseState
+}
+
+sealed interface AiNotesResult {
+    data object Idle : AiNotesResult
+    data class Success(val addedCount: Int) : AiNotesResult
+    data class Error(val errorKind: AiErrorKind, val httpCode: Int? = null) : AiNotesResult
+}
+
+enum class OfflineIntentType {
+    FLASHLIGHT_ON,
+    FLASHLIGHT_OFF,
+    FLASHLIGHT_TOGGLE,
+    OPEN_CAMERA,
+    OPEN_SETTINGS,
+    OPEN_WIFI,
+    OPEN_BLUETOOTH,
+    OPEN_BATTERY,
+    OPEN_ALARM,
+    OPEN_APP
+}
+
+data class OfflineIntentMatch(
+    val type: OfflineIntentType,
+    val targetApp: AppInfo? = null
+)
+
+data class UniversalSearchState(
+    val query: String = "",
+    val mathResult: MathEvalResult? = null,
+    val offlineIntent: OfflineIntentMatch? = null,
+    val commands: List<SystemCommandMatch> = emptyList(),
+    val apps: List<AppInfo> = emptyList(),
+    val shortcuts: List<AppShortcutMatch> = emptyList(),
+    val folders: List<HomeItem.Folder> = emptyList(),
+    val contacts: List<ContactMatch> = emptyList(),
+    val isAiPrefixQuery: Boolean = false,
+    val strippedAiPrompt: String = ""
+)
+
+data class QuickChecklistItem(
+    val id: String,
+    val text: String,
+    val checked: Boolean = false
+)
+
+data class DashboardData(
+    val noteText: String = "",
+    val checklist: List<QuickChecklistItem> = emptyList()
+)
+
+data class DeviceStatus(
+    val batteryPercent: Int = 0,
+    val isCharging: Boolean = false,
+    val storageUsedGb: Float = 0f,
+    val storageTotalGb: Float = 0f,
+    val isWifiConnected: Boolean = false
 )
 
 data class WidgetPlacement(
@@ -151,22 +384,64 @@ data class EmptySpaceMenuState(
     val cellIndex: Int
 )
 
+enum class AppContextOrigin {
+    HOME,
+    DOCK,
+    DRAWER,
+    FOLDER
+}
+
+data class AppContextMenuState(
+    val app: AppInfo,
+    val origin: AppContextOrigin,
+    val homeItem: HomeItem? = null,
+    val folderId: Long? = null
+)
+
+data class ProfileStatus(
+    val hasWorkProfile: Boolean = false,
+    val isWorkPaused: Boolean = false,
+    val hasPrivateSpace: Boolean = false,
+    val isPrivateLocked: Boolean = false
+)
+
 data class LauncherUiState(
     val isLoading: Boolean = true,
     val pages: List<LauncherPage> = emptyList(),
     val pageItems: Map<Long, List<HomeItem>> = emptyMap(),
     val dockItems: List<HomeItem> = emptyList(),
     val installedApps: List<AppInfo> = emptyList(),
+    val iconPacks: List<IconPackInfo> = emptyList(),
+    val notificationCounts: Map<String, Int> = emptyMap(),
+    val isNotificationAccessGranted: Boolean = false,
+    val drawerTabs: List<DrawerTab> = emptyList(),
+    val profileStatus: ProfileStatus = ProfileStatus(),
     val settings: LauncherSettings = LauncherSettings(),
     val searchQuery: String = "",
     val searchResults: List<AppInfo> = emptyList(),
+    val universalSearch: UniversalSearchState = UniversalSearchState(),
+    val isContactsPermissionGranted: Boolean = false,
+    val isFlashlightOn: Boolean = false,
+    val dashboardData: DashboardData = DashboardData(),
+    val deviceStatus: DeviceStatus = DeviceStatus(),
+    val aiConfig: AiConfig = AiConfig(),
+    val aiResponseState: AiResponseState = AiResponseState.Idle,
+    val isOrganizingNotes: Boolean = false,
+    val notesAiResult: AiNotesResult = AiNotesResult.Idle,
+    val searchFocusSignal: Int = 0,
     val openFolderId: Long? = null,
     val isAppDrawerOpen: Boolean = false,
     val isSettingsOpen: Boolean = false,
     val isPageManagerOpen: Boolean = false,
     val isWidgetPickerOpen: Boolean = false,
+    val isHiddenAppsOpen: Boolean = false,
+    val isHiddenAppsUnlocked: Boolean = false,
+    val showUnlockDesktopPrompt: Boolean = false,
     val widgetPickerTarget: EmptySpaceMenuState? = null,
     val emptySpaceMenu: EmptySpaceMenuState? = null,
+    val appContextMenu: AppContextMenuState? = null,
+    val renameTarget: AppInfo? = null,
+    val iconPickerTarget: AppInfo? = null,
     val activeWidgetId: Long? = null,
     val currentPageIndex: Int = 0
 ) {

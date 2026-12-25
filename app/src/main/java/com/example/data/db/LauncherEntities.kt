@@ -11,9 +11,7 @@ data class LauncherPageEntity(
     val position: Int
 )
 
-@Entity(
-    tableName = "folders"
-)
+@Entity(tableName = "folders")
 data class FolderEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val title: String
@@ -64,3 +62,38 @@ data class HomeItemEntity(
         const val TYPE_WIDGET = "WIDGET"
     }
 }
+
+@Entity(tableName = "drawer_tabs")
+data class DrawerTabEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val title: String,
+    val sortOrder: Int
+)
+
+@Entity(
+    tableName = "drawer_tab_apps",
+    primaryKeys = ["tabId", "componentKey"],
+    foreignKeys = [
+        ForeignKey(
+            entity = DrawerTabEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["tabId"],
+            onDelete = ForeignKey.CASCADE
+        )
+    ],
+    indices = [Index("tabId")]
+)
+data class DrawerTabAppEntity(
+    val tabId: Long,
+    val componentKey: String
+)
+
+@Entity(tableName = "app_meta")
+data class AppMetaEntity(
+    @PrimaryKey val componentKey: String,
+    val customLabel: String? = null,
+    val isFavorite: Boolean = false,
+    val isHidden: Boolean = false,
+    val customIconPackPkg: String? = null,
+    val customIconName: String? = null
+)

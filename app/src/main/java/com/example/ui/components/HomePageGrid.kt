@@ -87,21 +87,23 @@ fun HomePageGrid(
     rows: Int,
     showLabels: Boolean,
     iconScale: Float,
+    desktopLocked: Boolean,
     items: List<HomeItem>,
     icons: Map<String, ImageBitmap>,
     widgetHostManager: WidgetHostManager,
     activeWidgetId: Long?,
     dragController: DragController,
     onAppClick: (AppInfo) -> Unit,
+    onAppLongClick: (AppInfo, HomeItem) -> Unit,
     onFolderClick: (Long) -> Unit,
     onEmptySpaceLongPress: (Long, Int) -> Unit,
+    onEmptySpaceDoubleTap: () -> Unit,
     onSetActiveWidget: (Long?) -> Unit,
     onResizeWidget: (HomeItem.Widget, Int, Int, Int) -> Unit,
     onDropComplete: (DragSource, DropTarget) -> Unit,
     onRemoveItem: (HomeItem) -> Unit,
     onDissolveFolder: (Long) -> Unit,
-    onAppInfo: (AppInfo) -> Unit,
-    onUninstallApp: (AppInfo) -> Unit,
+    onLockedEditAttempt: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val glass = LocalGlassTokens.current
@@ -234,7 +236,7 @@ fun HomePageGrid(
                             label = "grid_cell_border"
                         )
                         val cellCd = when (item) {
-                            is HomeItem.App -> stringResource(R.string.home_grid_item_cd, item.app.label)
+                            is HomeItem.App -> stringResource(R.string.home_grid_item_cd, item.app.displayLabel)
                             is HomeItem.Folder -> stringResource(R.string.folder_item_cd, item.title, item.apps.size)
                             is HomeItem.Widget -> stringResource(R.string.widget_cd, item.providerLabel)
                             null -> "Empty slot ${cellIndex + 1}"
@@ -256,7 +258,7 @@ fun HomePageGrid(
                                 }
                                 .semantics { contentDescription = cellCd }
                                 .testTag("grid_cell_${pageId}_$cellIndex")
-                                .pointerInput(item?.id, item?.let { it::class }, isCoveredByWidget, activeWidgetId) {
+                                .pointerInput(item?.id, item?.let { it::class }, isCoveredByWidget, activeWidgetId, desktopLocked) {
                                     if (isCoveredByWidget) return@pointerInput
                                     detectTapGestures(
                                         onTap = {
@@ -270,39 +272,63 @@ fun HomePageGrid(
                                                 }
                                             }
                                         },
+                                        onDoubleTap = {
+                                            if (item == null && activeWidgetId == null) {
+                                                onEmptySpaceDoubleTap()
+                                            }
+                                        },
                                         onLongPress = {
                                             if (item == null) {
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onEmptySpaceLongPress(pageId, cellIndex)
+                                                if (desktopLocked) {
+                                                    onLockedEditAttempt()
+                                                } else {
+                                                    onEmptySpaceLongPress(pageId, cellIndex)
+                                                }
                                             }
                                         }
                                     )
                                 }
-                                .pointerInput(item?.id, item?.let { it::class }) {
+                                .pointerInput(item?.id, item?.let { it::class }, desktopLocked) {
                                     if (item != null) {
                                         detectDragGesturesAfterLongPress(
                                             onDragStart = { localOffset ->
                                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                                onSetActiveWidget(null)
-                                                dragController.beginDrag(
-                                                    source = DragSource.HomeGridItem(item),
-                                                    initialRootOffset = cellOriginInRoot + localOffset
-                                                )
+                                                if (desktopLocked) {
+                                                    if (item is HomeItem.App) {
+                                                        onAppLongClick(item.app, item)
+                                                    } else {
+                                                        onLockedEditAttempt()
+                                                    }
+                                                } else {
+                                                    onSetActiveWidget(null)
+                                                    dragController.beginDrag(
+                                                        source = DragSource.HomeGridItem(item),
+                                                        initialRootOffset = cellOriginInRoot + localOffset
+                                                    )
+                                                }
                                             },
                                             onDrag = { change, _ ->
-                                                change.consume()
-                                                dragController.updateDrag(cellOriginInRoot + change.position)
+                                                if (!desktopLocked) {
+                                                    change.consume()
+                                                    dragController.updateDrag(cellOriginInRoot + change.position)
+                                                }
                                             },
                                             onDragEnd = {
+                                                if (desktopLocked) return@detectDragGesturesAfterLongPress
                                                 val (src, dropTarget, moved) = dragController.clearDrag()
                                                 if (!moved) {
-                                                    menuExpanded = true
+                                                    if (item is HomeItem.App) {
+                                                        onAppLongClick(item.app, item)
+                                                    } else {
+                                                        menuExpanded = true
+                                                    }
                                                 } else if (src != null && dropTarget != null) {
                                                     onDropComplete(src, dropTarget)
                                                 }
                                             },
                                             onDragCancel = {
-                                                dragController.clearDrag()
+                                                if (!desktopLocked) dragController.clearDrag()
                                             }
                                         )
                                     }
@@ -335,7 +361,7 @@ fun HomePageGrid(
                                     if (showLabels) {
                                         Spacer(modifier = Modifier.height(5.dp))
                                         val labelText = when (item) {
-                                            is HomeItem.App -> item.app.label
+                                            is HomeItem.App -> item.app.displayLabel
                                             is HomeItem.Folder -> item.title
                                             is HomeItem.Widget -> item.providerLabel
                                         }
@@ -347,47 +373,21 @@ fun HomePageGrid(
                                     expanded = menuExpanded,
                                     onDismissRequest = { menuExpanded = false }
                                 ) {
-                                    when (item) {
-                                        is HomeItem.App -> {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.app_info)) },
-                                                onClick = {
-                                                    menuExpanded = false
-                                                    onAppInfo(item.app)
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.uninstall)) },
-                                                onClick = {
-                                                    menuExpanded = false
-                                                    onUninstallApp(item.app)
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.remove_from_home)) },
-                                                onClick = {
-                                                    menuExpanded = false
-                                                    onRemoveItem(item)
-                                                }
-                                            )
-                                        }
-                                        is HomeItem.Folder -> {
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.dissolve_folder)) },
-                                                onClick = {
-                                                    menuExpanded = false
-                                                    onDissolveFolder(item.id)
-                                                }
-                                            )
-                                            DropdownMenuItem(
-                                                text = { Text(stringResource(R.string.remove_from_home)) },
-                                                onClick = {
-                                                    menuExpanded = false
-                                                    onRemoveItem(item)
-                                                }
-                                            )
-                                        }
-                                        is HomeItem.Widget -> Unit
+                                    if (item is HomeItem.Folder) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.dissolve_folder)) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onDissolveFolder(item.id)
+                                            }
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(R.string.remove_from_home)) },
+                                            onClick = {
+                                                menuExpanded = false
+                                                onRemoveItem(item)
+                                            }
+                                        )
                                     }
                                 }
                             }
@@ -414,7 +414,7 @@ fun HomePageGrid(
 
         // Layer 2: Multi-cell App Widgets
         widgets.forEach { widget ->
-            val isEditing = isCurrentPage && activeWidgetId == widget.id
+            val isEditing = isCurrentPage && activeWidgetId == widget.id && !desktopLocked
             val isBeingDragged = dragController.activeSource?.let {
                 it is DragSource.HomeGridItem && it.item is HomeItem.Widget && it.item.id == widget.id
             } == true
@@ -444,7 +444,11 @@ fun HomePageGrid(
                 dragController = dragController,
                 onEnterEditMode = {
                     haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                    onSetActiveWidget(widget.id)
+                    if (desktopLocked) {
+                        onLockedEditAttempt()
+                    } else {
+                        onSetActiveWidget(widget.id)
+                    }
                 },
                 onExitEditMode = { onSetActiveWidget(null) },
                 onResizeCommit = { newCell, newSpanX, newSpanY ->

@@ -6,7 +6,6 @@ import android.content.ComponentName
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
-import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +13,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import com.example.data.AppContainer
@@ -21,10 +21,16 @@ import com.example.model.PendingWidgetSelection
 import com.example.model.WidgetPlacement
 import com.example.ui.LauncherScreen
 import com.example.ui.theme.SlateLauncherTheme
+import com.example.ui.theme.resolveIsDarkTheme
 import com.example.ui.viewmodel.LauncherViewModel
+import android.Manifest
+import com.example.util.BiometricHelper
+import com.example.util.ContactsSearchHelper
+import com.example.util.DeviceStatusHelper
+import com.example.util.LauncherIntents
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
 
     private val appContainer by lazy { AppContainer(applicationContext) }
 
@@ -54,6 +60,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val exportBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        viewModel.exportBackup(uri) { ok ->
+            val msgRes = if (ok) R.string.backup_export_success else R.string.backup_export_failed
+            Toast.makeText(this, getString(msgRes), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val importBackupLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        viewModel.importBackup(uri) { ok ->
+            val msgRes = if (ok) R.string.backup_import_success else R.string.backup_import_failed
+            Toast.makeText(this, getString(msgRes), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private val contactsPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.updateContactsPermissionStatus(granted)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         restorePendingWidgetState(savedInstanceState)
@@ -66,7 +98,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
             val icons by viewModel.icons.collectAsStateWithLifecycle()
-            val isDark = uiState.settings.darkMode
+            val isDark = resolveIsDarkTheme(uiState.settings.themeMode)
 
             LaunchedEffect(isDark) {
                 if (isDark) {
@@ -88,12 +120,38 @@ class MainActivity : ComponentActivity() {
                 }
             }
 
-            SlateLauncherTheme(darkTheme = isDark) {
+            SlateLauncherTheme(
+                themeMode = uiState.settings.themeMode,
+                accentStyle = uiState.settings.accentStyle,
+                blurEnabled = uiState.settings.blurEnabled,
+                glassOpacity = uiState.settings.glassOpacity,
+                iconShape = uiState.settings.iconShape,
+                fontScale = uiState.settings.fontScale,
+                badgeStyle = uiState.settings.badgeStyle,
+                notificationCounts = uiState.notificationCounts
+            ) {
                 LauncherScreen(
                     uiState = uiState,
                     icons = icons,
                     widgetHostManager = appContainer.widgetHostManager,
                     onRequestPlaceWidget = ::beginWidgetPlacement,
+                    onRequestBiometricUnlock = ::promptHiddenAppsUnlock,
+                    onExportBackup = {
+                        exportBackupLauncher.launch(DEFAULT_BACKUP_FILENAME)
+                    },
+                    onImportBackup = {
+                        importBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                    },
+                    onOpenNotificationSettings = {
+                        LauncherIntents.openNotificationListenerSettings(this)
+                    },
+                    onRequestContactsPermission = {
+                        if (ContactsSearchHelper.hasReadContactsPermission(this)) {
+                            viewModel.updateContactsPermissionStatus(true)
+                        } else {
+                            contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                        }
+                    },
                     viewModel = viewModel
                 )
             }
@@ -103,6 +161,19 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         appContainer.widgetHostManager.startListening()
+    }
+
+    override fun onResume() {
+        super.onResume()
+        viewModel.updateNotificationAccessStatus(
+            LauncherIntents.isNotificationListenerEnabled(this)
+        )
+        viewModel.updateContactsPermissionStatus(
+            ContactsSearchHelper.hasReadContactsPermission(this)
+        )
+        lifecycleScope.launch {
+            viewModel.updateDeviceStatus(DeviceStatusHelper.read(this@MainActivity))
+        }
     }
 
     override fun onStop() {
@@ -159,6 +230,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun promptHiddenAppsUnlock(onResult: (Boolean) -> Unit) {
+        BiometricHelper.authenticate(
+            activity = this,
+            title = getString(R.string.hidden_apps_unlock_title),
+            subtitle = getString(R.string.hidden_apps_unlock_subtitle),
+            onSuccess = { onResult(true) },
+            onUnavailable = {
+                Toast.makeText(
+                    this,
+                    getString(R.string.biometric_unavailable),
+                    Toast.LENGTH_SHORT
+                ).show()
+                // Allow access when no device lock/biometric is enrolled
+                onResult(true)
+            },
+            onError = { message ->
+                Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+                onResult(false)
+            }
+        )
+    }
+
     private fun beginWidgetPlacement(selection: PendingWidgetSelection) {
         val provider = ComponentName(selection.providerPackage, selection.providerClass)
         lifecycleScope.launch {
@@ -207,7 +300,6 @@ class MainActivity : ComponentActivity() {
                     null
                 )
             }.onFailure {
-                // If configure activity cannot be launched, still complete safely or cancel
                 Toast.makeText(
                     this,
                     getString(R.string.widget_bind_failed),
@@ -255,6 +347,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val DEFAULT_BACKUP_FILENAME = "slate-launcher-backup.json"
         private const val REQUEST_CONFIGURE_APPWIDGET = 10042
         private const val KEY_PENDING_WIDGET_ID = "pending_widget_id"
         private const val KEY_PENDING_PROVIDER = "pending_widget_provider"

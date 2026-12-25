@@ -16,6 +16,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.ViewCarousel
+import androidx.compose.material.icons.outlined.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -26,7 +27,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -41,7 +41,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.AccentStyle
+import com.example.model.AiConfig
+import com.example.model.AiProviderType
+import com.example.model.BadgeStyle
+import com.example.model.GestureAction
+import com.example.model.IconPackInfo
+import com.example.model.IconShapeStyle
 import com.example.model.LauncherSettings
+import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
 import kotlin.math.roundToInt
 
@@ -49,18 +57,50 @@ import kotlin.math.roundToInt
 @Composable
 fun SettingsSheet(
     settings: LauncherSettings,
+    aiConfig: AiConfig,
+    iconPacks: List<IconPackInfo>,
+    isNotificationAccessGranted: Boolean,
+    isContactsPermissionGranted: Boolean,
     pageCount: Int,
+    hiddenCount: Int,
     onDismiss: () -> Unit,
-    onDarkModeChange: (Boolean) -> Unit,
+    onThemeModeChange: (ThemeMode) -> Unit,
+    onAccentStyleChange: (AccentStyle) -> Unit,
+    onBlurEnabledChange: (Boolean) -> Unit,
+    onGlassOpacityChange: (Float) -> Unit,
+    onDesktopLockedChange: (Boolean) -> Unit,
     onWallpaperChange: (WallpaperStyle) -> Unit,
     onColumnsChange: (Int) -> Unit,
     onRowsChange: (Int) -> Unit,
+    onDrawerColumnsChange: (Int) -> Unit,
     onDockSizeChange: (Int) -> Unit,
     onShowLabelsChange: (Boolean) -> Unit,
     onIconScaleChange: (Float) -> Unit,
+    onIconShapeChange: (IconShapeStyle) -> Unit,
+    onFontScaleChange: (Float) -> Unit,
     onClock24hChange: (Boolean) -> Unit,
+    onIconPackChange: (String?) -> Unit,
+    onBadgeStyleChange: (BadgeStyle) -> Unit,
+    onOpenNotificationSettings: () -> Unit,
+    onDashboardEnabledChange: (Boolean) -> Unit,
+    onRequestContactsPermission: () -> Unit,
+    onAutoFocusSearchChange: (Boolean) -> Unit,
+    onHiddenBiometricChange: (Boolean) -> Unit,
+    onSwipeUpActionChange: (GestureAction) -> Unit,
+    onSwipeDownActionChange: (GestureAction) -> Unit,
+    onDoubleTapActionChange: (GestureAction) -> Unit,
+    onOpenHiddenApps: () -> Unit,
     onOpenPageManager: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
+    onExportBackup: () -> Unit,
+    onImportBackup: () -> Unit,
+    onAiProviderChange: (AiProviderType) -> Unit,
+    onSaveGeminiKey: (String) -> Unit,
+    onClearGeminiKey: () -> Unit,
+    onSaveGeminiModel: (String) -> Unit,
+    onSaveOpenAiConfig: (baseUrl: String, model: String) -> Unit,
+    onSaveOpenAiKey: (String) -> Unit,
+    onClearOpenAiKey: () -> Unit,
     onResetLayout: () -> Unit
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -87,14 +127,25 @@ fun SettingsSheet(
             )
 
             Spacer(modifier = Modifier.height(16.dp))
-            SectionHeader(stringResource(R.string.settings_appearance))
-
-            ToggleRow(
-                label = stringResource(R.string.settings_dark_mode),
-                checked = settings.darkMode,
-                onCheckedChange = onDarkModeChange,
-                testTag = "settings_dark_mode_switch"
+            ThemeAndAccentSection(
+                themeMode = settings.themeMode,
+                accentStyle = settings.accentStyle,
+                onThemeModeChange = onThemeModeChange,
+                onAccentStyleChange = onAccentStyleChange
             )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+            BlurAndLockSection(
+                blurEnabled = settings.blurEnabled,
+                glassOpacity = settings.glassOpacity,
+                desktopLocked = settings.desktopLocked,
+                onBlurEnabledChange = onBlurEnabledChange,
+                onGlassOpacityChange = onGlassOpacityChange,
+                onDesktopLockedChange = onDesktopLockedChange
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+            SectionHeader(stringResource(R.string.settings_appearance))
 
             ToggleRow(
                 label = stringResource(R.string.settings_clock_24h),
@@ -149,6 +200,15 @@ fun SettingsSheet(
 
             Spacer(modifier = Modifier.height(8.dp))
             OptionChipRow(
+                label = stringResource(R.string.settings_drawer_columns),
+                options = listOf(3, 4, 5),
+                selected = settings.drawerColumns,
+                onSelect = onDrawerColumnsChange,
+                tagPrefix = "drawer_cols_chip"
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            OptionChipRow(
                 label = stringResource(R.string.settings_dock_slots),
                 options = listOf(4, 5),
                 selected = settings.dockSize,
@@ -164,7 +224,13 @@ fun SettingsSheet(
                 testTag = "settings_show_labels_switch"
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
+            IconShapeRow(
+                selected = settings.iconShape,
+                onSelect = onIconShapeChange
+            )
+
+            Spacer(modifier = Modifier.height(10.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -188,7 +254,143 @@ fun SettingsSheet(
                 modifier = Modifier.testTag("settings_icon_scale_slider")
             )
 
-            HorizontalDivider(modifier = Modifier.padding(vertical = 12.dp))
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = stringResource(R.string.settings_font_size),
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = "${(settings.fontScale * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+            Slider(
+                value = settings.fontScale,
+                onValueChange = onFontScaleChange,
+                valueRange = 0.85f..1.25f,
+                steps = 7,
+                modifier = Modifier.testTag("settings_font_scale_slider")
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+            IconPackSection(
+                iconPacks = iconPacks,
+                selectedPackage = settings.iconPackPackage,
+                onSelectPack = onIconPackChange
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+            BadgesSection(
+                badgeStyle = settings.badgeStyle,
+                isAccessGranted = isNotificationAccessGranted,
+                onBadgeStyleChange = onBadgeStyleChange,
+                onOpenNotificationSettings = onOpenNotificationSettings
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+            SearchAndDashboardSection(
+                dashboardEnabled = settings.dashboardEnabled,
+                isContactsPermissionGranted = isContactsPermissionGranted,
+                onDashboardEnabledChange = onDashboardEnabledChange,
+                onRequestContactsPermission = onRequestContactsPermission
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+            AiAssistantSettingsSection(
+                aiConfig = aiConfig,
+                onProviderChange = onAiProviderChange,
+                onSaveGeminiKey = onSaveGeminiKey,
+                onClearGeminiKey = onClearGeminiKey,
+                onSaveGeminiModel = onSaveGeminiModel,
+                onSaveOpenAiConfig = onSaveOpenAiConfig,
+                onSaveOpenAiKey = onSaveOpenAiKey,
+                onClearOpenAiKey = onClearOpenAiKey
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+            SectionHeader(stringResource(R.string.settings_drawer_and_gestures))
+
+            ToggleRow(
+                label = stringResource(R.string.settings_auto_focus_search),
+                checked = settings.autoFocusDrawerSearch,
+                onCheckedChange = onAutoFocusSearchChange,
+                testTag = "settings_autofocus_switch"
+            )
+
+            ToggleRow(
+                label = stringResource(R.string.settings_hidden_biometric),
+                checked = settings.hiddenAppsBiometricLock,
+                onCheckedChange = onHiddenBiometricChange,
+                testTag = "settings_hidden_biometric_switch"
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            OutlinedButton(
+                onClick = {
+                    onDismiss()
+                    onOpenHiddenApps()
+                },
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_manage_hidden_apps_button")
+            ) {
+                Icon(Icons.Outlined.VisibilityOff, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("${stringResource(R.string.settings_manage_hidden_apps)} ($hiddenCount)")
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            GestureChoiceRow(
+                label = stringResource(R.string.settings_swipe_up),
+                selected = settings.swipeUpAction,
+                options = listOf(
+                    GestureAction.APP_DRAWER,
+                    GestureAction.SEARCH,
+                    GestureAction.NOTIFICATION_SHADE,
+                    GestureAction.NONE
+                ),
+                onSelect = onSwipeUpActionChange,
+                tagPrefix = "swipe_up"
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            GestureChoiceRow(
+                label = stringResource(R.string.settings_swipe_down),
+                selected = settings.swipeDownAction,
+                options = listOf(
+                    GestureAction.NOTIFICATION_SHADE,
+                    GestureAction.SEARCH,
+                    GestureAction.APP_DRAWER,
+                    GestureAction.LOCK_SCREEN,
+                    GestureAction.NONE
+                ),
+                onSelect = onSwipeDownActionChange,
+                tagPrefix = "swipe_down"
+            )
+
+            Spacer(modifier = Modifier.height(8.dp))
+            GestureChoiceRow(
+                label = stringResource(R.string.settings_double_tap),
+                selected = settings.doubleTapAction,
+                options = listOf(
+                    GestureAction.SEARCH,
+                    GestureAction.LOCK_SCREEN,
+                    GestureAction.APP_DRAWER,
+                    GestureAction.NOTIFICATION_SHADE,
+                    GestureAction.NONE
+                ),
+                onSelect = onDoubleTapActionChange,
+                tagPrefix = "double_tap"
+            )
+
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
             SectionHeader(stringResource(R.string.settings_pages))
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -220,7 +422,13 @@ fun SettingsSheet(
                 Text(stringResource(R.string.set_default_launcher))
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))
+            BackupAndRestoreSection(
+                onExportBackup = onExportBackup,
+                onImportBackup = onImportBackup
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
             OutlinedButton(
                 onClick = { showResetConfirm = true },
                 shape = RoundedCornerShape(16.dp),
@@ -264,64 +472,5 @@ fun SettingsSheet(
                 }
             }
         )
-    }
-}
-
-@Composable
-private fun SectionHeader(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.labelMedium,
-        color = MaterialTheme.colorScheme.primary
-    )
-}
-
-@Composable
-private fun ToggleRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    testTag: String
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = label, style = MaterialTheme.typography.bodyLarge)
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = Modifier.testTag(testTag)
-        )
-    }
-}
-
-@Composable
-private fun OptionChipRow(
-    label: String,
-    options: List<Int>,
-    selected: Int,
-    onSelect: (Int) -> Unit,
-    tagPrefix: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(text = label, style = MaterialTheme.typography.titleSmall)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { value ->
-                FilterChip(
-                    selected = value == selected,
-                    onClick = { onSelect(value) },
-                    label = { Text(value.toString()) },
-                    modifier = Modifier.testTag("${tagPrefix}_$value")
-                )
-            }
-        }
     }
 }

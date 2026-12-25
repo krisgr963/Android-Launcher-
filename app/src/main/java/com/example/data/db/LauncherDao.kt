@@ -23,6 +23,72 @@ interface LauncherDao {
     @Query("SELECT * FROM folder_items ORDER BY folderId ASC, sortOrder ASC")
     fun observeFolderItems(): Flow<List<FolderItemEntity>>
 
+    @Query("SELECT * FROM drawer_tabs ORDER BY sortOrder ASC")
+    fun observeDrawerTabs(): Flow<List<DrawerTabEntity>>
+
+    @Query("SELECT * FROM drawer_tab_apps")
+    fun observeDrawerTabApps(): Flow<List<DrawerTabAppEntity>>
+
+    @Query("SELECT * FROM app_meta")
+    fun observeAppMeta(): Flow<List<AppMetaEntity>>
+
+    @Query("SELECT * FROM app_meta WHERE componentKey = :componentKey LIMIT 1")
+    suspend fun getAppMeta(componentKey: String): AppMetaEntity?
+
+    @Query("SELECT * FROM app_meta")
+    suspend fun getAppMetaOnce(): List<AppMetaEntity>
+
+    @Query("SELECT * FROM folders")
+    suspend fun getAllFoldersOnce(): List<FolderEntity>
+
+    @Query("SELECT * FROM folder_items ORDER BY folderId ASC, sortOrder ASC")
+    suspend fun getAllFolderItemsOnce(): List<FolderItemEntity>
+
+    @Query("SELECT * FROM drawer_tab_apps")
+    suspend fun getAllDrawerTabAppsOnce(): List<DrawerTabAppEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAppMeta(meta: AppMetaEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAllAppMeta(items: List<AppMetaEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDrawerTab(tab: DrawerTabEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDrawerTabs(tabs: List<DrawerTabEntity>)
+
+    @Query("UPDATE drawer_tabs SET title = :title WHERE id = :tabId")
+    suspend fun renameDrawerTab(tabId: Long, title: String)
+
+    @Query("DELETE FROM drawer_tabs WHERE id = :tabId")
+    suspend fun deleteDrawerTab(tabId: Long)
+
+    @Query("DELETE FROM drawer_tabs")
+    suspend fun clearAllDrawerTabs()
+
+    @Query("DELETE FROM drawer_tab_apps")
+    suspend fun clearAllDrawerTabApps()
+
+    @Query("DELETE FROM app_meta")
+    suspend fun clearAllAppMeta()
+
+    @Query("SELECT * FROM drawer_tabs ORDER BY sortOrder ASC")
+    suspend fun getDrawerTabsOnce(): List<DrawerTabEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDrawerTabApp(entry: DrawerTabAppEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDrawerTabApps(entries: List<DrawerTabAppEntity>)
+
+    @Query("DELETE FROM drawer_tab_apps WHERE tabId = :tabId AND componentKey = :componentKey")
+    suspend fun deleteDrawerTabApp(tabId: Long, componentKey: String)
+
+    @Query("SELECT * FROM drawer_tab_apps WHERE tabId = :tabId")
+    suspend fun getDrawerTabAppsOnce(tabId: Long): List<DrawerTabAppEntity>
+
     @Query("SELECT * FROM launcher_pages ORDER BY position ASC")
     suspend fun getPagesOnce(): List<LauncherPageEntity>
 
@@ -54,6 +120,9 @@ interface LauncherDao {
     suspend fun insertPage(page: LauncherPageEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertPages(pages: List<LauncherPageEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertHomeItem(item: HomeItemEntity): Long
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -61,6 +130,9 @@ interface LauncherDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFolder(folder: FolderEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertFolders(folders: List<FolderEntity>)
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertFolderItem(item: FolderItemEntity)
@@ -107,11 +179,83 @@ interface LauncherDao {
     @Query("DELETE FROM launcher_pages")
     suspend fun clearAllPages()
 
-    @Query("DELETE FROM home_items WHERE componentKey LIKE :packagePrefix")
-    suspend fun deleteHomeItemsByPackagePrefix(packagePrefix: String)
+    @Query("DELETE FROM home_items WHERE componentKey LIKE :packagePattern")
+    suspend fun deleteHomeItemsByPackagePattern(packagePattern: String)
 
-    @Query("DELETE FROM folder_items WHERE componentKey LIKE :packagePrefix")
-    suspend fun deleteFolderItemsByPackagePrefix(packagePrefix: String)
+    @Query("DELETE FROM folder_items WHERE componentKey LIKE :packagePattern")
+    suspend fun deleteFolderItemsByPackagePattern(packagePattern: String)
+
+    @Query("DELETE FROM drawer_tab_apps WHERE componentKey LIKE :packagePattern")
+    suspend fun deleteDrawerTabAppsByPackagePattern(packagePattern: String)
+
+    @Transaction
+    suspend fun setCustomLabel(componentKey: String, customLabel: String?) {
+        val existing = getAppMeta(componentKey) ?: AppMetaEntity(componentKey = componentKey)
+        val normalized = customLabel?.trim()?.takeIf { it.isNotEmpty() }
+        upsertAppMeta(existing.copy(customLabel = normalized))
+    }
+
+    @Transaction
+    suspend fun setFavorite(componentKey: String, isFavorite: Boolean) {
+        val existing = getAppMeta(componentKey) ?: AppMetaEntity(componentKey = componentKey)
+        upsertAppMeta(existing.copy(isFavorite = isFavorite))
+    }
+
+    @Transaction
+    suspend fun setHidden(componentKey: String, isHidden: Boolean) {
+        val existing = getAppMeta(componentKey) ?: AppMetaEntity(componentKey = componentKey)
+        upsertAppMeta(existing.copy(isHidden = isHidden))
+    }
+
+    @Transaction
+    suspend fun setCustomIcon(componentKey: String, packPkg: String?, drawableName: String?) {
+        val existing = getAppMeta(componentKey) ?: AppMetaEntity(componentKey = componentKey)
+        upsertAppMeta(
+            existing.copy(
+                customIconPackPkg = packPkg?.takeIf { it.isNotBlank() },
+                customIconName = drawableName?.takeIf { it.isNotBlank() }
+            )
+        )
+    }
+
+    @Transaction
+    suspend fun toggleAppInDrawerTab(tabId: Long, componentKey: String) {
+        val exists = getDrawerTabAppsOnce(tabId).any { it.componentKey == componentKey }
+        if (exists) {
+            deleteDrawerTabApp(tabId, componentKey)
+        } else {
+            insertDrawerTabApp(DrawerTabAppEntity(tabId = tabId, componentKey = componentKey))
+        }
+    }
+
+    @Transaction
+    suspend fun restoreBackup(
+        pages: List<LauncherPageEntity>,
+        folders: List<FolderEntity>,
+        folderItems: List<FolderItemEntity>,
+        homeItems: List<HomeItemEntity>,
+        drawerTabs: List<DrawerTabEntity>,
+        drawerTabApps: List<DrawerTabAppEntity>,
+        appMeta: List<AppMetaEntity>
+    ): List<Int> {
+        val removedWidgetIds = getAllWidgetIds()
+        clearAllHomeItems()
+        clearAllFolderItems()
+        clearAllFolders()
+        clearAllPages()
+        clearAllDrawerTabApps()
+        clearAllDrawerTabs()
+        clearAllAppMeta()
+
+        if (pages.isNotEmpty()) insertPages(pages)
+        if (folders.isNotEmpty()) insertFolders(folders)
+        if (folderItems.isNotEmpty()) insertFolderItems(folderItems)
+        if (homeItems.isNotEmpty()) insertHomeItems(homeItems)
+        if (drawerTabs.isNotEmpty()) insertDrawerTabs(drawerTabs)
+        if (drawerTabApps.isNotEmpty()) insertDrawerTabApps(drawerTabApps)
+        if (appMeta.isNotEmpty()) upsertAllAppMeta(appMeta)
+        return removedWidgetIds
+    }
 
     @Transaction
     suspend fun replaceAllLayout(
@@ -175,7 +319,6 @@ interface LauncherDao {
             if (existing.itemType == HomeItemEntity.TYPE_WIDGET) {
                 return
             }
-            // Swap positions atomically for single-cell apps/folders
             updateHomeItem(
                 existing.copy(
                     isDock = moving.isDock,
@@ -420,9 +563,14 @@ interface LauncherDao {
 
     @Transaction
     suspend fun pruneRemovedPackage(packageName: String) {
-        val prefix = "$packageName/%"
-        deleteHomeItemsByPackagePrefix(prefix)
-        deleteFolderItemsByPackagePrefix(prefix)
+        val personalPattern = "$packageName/%"
+        val profilePattern = "%:$packageName/%"
+        deleteHomeItemsByPackagePattern(personalPattern)
+        deleteFolderItemsByPackagePattern(personalPattern)
+        deleteDrawerTabAppsByPackagePattern(personalPattern)
+        deleteHomeItemsByPackagePattern(profilePattern)
+        deleteFolderItemsByPackagePattern(profilePattern)
+        deleteDrawerTabAppsByPackagePattern(profilePattern)
         val items = getHomeItemsOnce().filter { it.itemType == HomeItemEntity.TYPE_FOLDER && it.folderId != null }
         items.forEach { folderItem ->
             val fid = folderItem.folderId ?: return@forEach

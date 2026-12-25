@@ -19,8 +19,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -32,8 +30,6 @@ import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.Settings
-import androidx.compose.material.icons.rounded.ArrowOutward
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -47,6 +43,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -56,7 +54,13 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
+import com.example.model.AiResponseState
 import com.example.model.AppInfo
+import com.example.model.AppShortcutInfo
+import com.example.model.ContactMatch
+import com.example.model.OfflineIntentMatch
+import com.example.model.SystemCommandType
+import com.example.model.UniversalSearchState
 import com.example.ui.theme.LocalGlassTokens
 import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
@@ -66,14 +70,29 @@ import java.util.Locale
 @Composable
 fun TopHeaderAndSearch(
     searchQuery: String,
-    searchResults: List<AppInfo>,
+    searchFocusSignal: Int,
+    universalSearch: UniversalSearchState,
+    aiResponseState: AiResponseState,
     icons: Map<String, ImageBitmap>,
+    isContactsPermissionGranted: Boolean,
     isDarkMode: Boolean,
     is24HourClock: Boolean,
     onSearchQueryChange: (String) -> Unit,
     onClearSearch: () -> Unit,
     onLaunchTopMatch: () -> Unit,
+    onAskAi: (String) -> Unit,
+    onCopyAiAnswer: (String) -> Unit,
+    onDismissAiAnswer: () -> Unit,
+    onExecuteOfflineIntent: (OfflineIntentMatch) -> Unit,
+    onCopyMathResult: (String) -> Unit,
+    onExecuteCommand: (SystemCommandType) -> Unit,
     onAppClick: (AppInfo) -> Unit,
+    onShortcutClick: (AppShortcutInfo) -> Unit,
+    onFolderClick: (Long) -> Unit,
+    onCallContact: (ContactMatch) -> Unit,
+    onSmsContact: (ContactMatch) -> Unit,
+    onRequestContactsPermission: () -> Unit,
+    onWebSearch: (String) -> Unit,
     onToggleTheme: () -> Unit,
     onOpenSettings: () -> Unit,
     onClockClick: () -> Unit,
@@ -82,6 +101,14 @@ fun TopHeaderAndSearch(
 ) {
     val glass = LocalGlassTokens.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+
+    LaunchedEffect(searchFocusSignal) {
+        if (searchFocusSignal > 0) {
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        }
+    }
 
     var currentTimeMillis by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
@@ -206,7 +233,7 @@ fun TopHeaderAndSearch(
             ) {
                 if (searchQuery.isEmpty()) {
                     Text(
-                        text = stringResource(R.string.search_apps_hint),
+                        text = stringResource(R.string.search_universal_hint),
                         style = MaterialTheme.typography.bodyLarge,
                         color = glass.overlayTextMuted,
                         maxLines = 1,
@@ -236,6 +263,7 @@ fun TopHeaderAndSearch(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusRequester(focusRequester)
                         .testTag("quick_search_input")
                 )
             }
@@ -254,95 +282,75 @@ fun TopHeaderAndSearch(
             }
         }
 
-        // Instant filtered search results dropdown card
+        // Inline AI Answer Card right below the search bar
+        AnimatedVisibility(
+            visible = aiResponseState !is AiResponseState.Idle,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically()
+        ) {
+            AiAnswerCard(
+                state = aiResponseState,
+                onCopy = onCopyAiAnswer,
+                onDismiss = onDismissAiAnswer,
+                modifier = Modifier.padding(top = 8.dp)
+            )
+        }
+
+        // Instant Universal Search dropdown card
         AnimatedVisibility(
             visible = searchQuery.isNotBlank(),
             enter = fadeIn() + expandVertically(),
             exit = fadeOut() + shrinkVertically()
         ) {
-            val panelShape = RoundedCornerShape(22.dp)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp)
-                    .clip(panelShape)
-                    .background(glass.folderSurface)
-                    .border(1.dp, glass.glassBorder, panelShape)
-                    .testTag("search_results_panel")
-            ) {
-                if (searchResults.isEmpty()) {
-                    Text(
-                        text = stringResource(R.string.no_apps_found),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = glass.overlayTextMuted,
-                        modifier = Modifier.padding(18.dp)
-                    )
-                } else {
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 264.dp)
-                    ) {
-                        itemsIndexed(
-                            items = searchResults.take(8),
-                            key = { _, app -> app.componentKey }
-                        ) { idx, app ->
-                            val isTop = idx == 0
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable {
-                                        keyboard?.hide()
-                                        onAppClick(app)
-                                    }
-                                    .background(
-                                        if (isTop) MaterialTheme.colorScheme.primary.copy(alpha = 0.10f)
-                                        else MaterialTheme.colorScheme.surface.copy(alpha = 0f)
-                                    )
-                                    .padding(horizontal = 16.dp, vertical = 10.dp)
-                                    .testTag("search_result_item_$idx"),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                AppIconImage(
-                                    app = app,
-                                    iconBitmap = icons[app.componentKey],
-                                    size = 38.dp
-                                )
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = app.label,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = glass.overlayText,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (isTop) {
-                                        Text(
-                                            text = "Enter to launch",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.primary
-                                        )
-                                    }
-                                }
-                                Icon(
-                                    imageVector = Icons.Rounded.ArrowOutward,
-                                    contentDescription = stringResource(R.string.launch_top_match, app.label),
-                                    tint = if (isTop) MaterialTheme.colorScheme.primary else glass.overlayTextMuted,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            }
-                            if (idx < searchResults.take(8).lastIndex) {
-                                HorizontalDivider(
-                                    color = glass.glassBorder,
-                                    thickness = 0.5.dp,
-                                    modifier = Modifier.padding(horizontal = 16.dp)
-                                )
-                            }
-                        }
+            UniversalSearchPanel(
+                state = universalSearch,
+                icons = icons,
+                isContactsPermissionGranted = isContactsPermissionGranted,
+                onCopyMathResult = { value ->
+                    onCopyMathResult(value)
+                    keyboard?.hide()
+                },
+                onExecuteOfflineIntent = { intent ->
+                    keyboard?.hide()
+                    onExecuteOfflineIntent(intent)
+                },
+                onAskAi = { prompt ->
+                    keyboard?.hide()
+                    onAskAi(prompt)
+                },
+                onExecuteCommand = { cmd ->
+                    onExecuteCommand(cmd)
+                    if (cmd != SystemCommandType.FLASHLIGHT) {
+                        keyboard?.hide()
                     }
-                }
-            }
+                },
+                onAppClick = { app ->
+                    keyboard?.hide()
+                    onAppClick(app)
+                },
+                onShortcutClick = { sc ->
+                    keyboard?.hide()
+                    onShortcutClick(sc)
+                },
+                onFolderClick = { folderId ->
+                    keyboard?.hide()
+                    onFolderClick(folderId)
+                },
+                onCallContact = { contact ->
+                    keyboard?.hide()
+                    onCallContact(contact)
+                },
+                onSmsContact = { contact ->
+                    keyboard?.hide()
+                    onSmsContact(contact)
+                },
+                onRequestContactsPermission = onRequestContactsPermission,
+                onWebSearch = { q ->
+                    keyboard?.hide()
+                    onWebSearch(q)
+                },
+                modifier = Modifier.padding(top = 8.dp)
+            )
         }
     }
 }

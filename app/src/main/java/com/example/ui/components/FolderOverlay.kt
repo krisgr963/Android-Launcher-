@@ -64,6 +64,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.model.AppInfo
 import com.example.model.HomeItem
+import com.example.ui.theme.GlassBackdropBox
 import com.example.ui.theme.LocalGlassTokens
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -75,8 +76,7 @@ fun FolderOverlay(
     onRename: (Long, String) -> Unit,
     onDissolve: (Long) -> Unit,
     onAppClick: (AppInfo) -> Unit,
-    onMoveAppOut: (Long, AppInfo) -> Unit,
-    onAppInfo: (AppInfo) -> Unit
+    onAppLongClick: (AppInfo, Long) -> Unit
 ) {
     val glass = LocalGlassTokens.current
     val focusManager = LocalFocusManager.current
@@ -114,21 +114,25 @@ fun FolderOverlay(
                 contentAlignment = Alignment.Center
             ) {
                 val cardShape = RoundedCornerShape(30.dp)
-                Column(
+                GlassBackdropBox(
+                    surfaceColor = glass.folderSurface.copy(alpha = 1f),
+                    shape = cardShape,
                     modifier = Modifier
                         .widthIn(max = 380.dp)
                         .fillMaxWidth()
-                        .clip(cardShape)
-                        .background(glass.folderSurface)
                         .border(1.dp, glass.glassBorder, cardShape)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {}
                         )
-                        .padding(top = 16.dp, bottom = 12.dp, start = 18.dp, end = 18.dp)
-                        .testTag("folder_popup_dialog")
                 ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 16.dp, bottom = 12.dp, start = 18.dp, end = 18.dp)
+                            .testTag("folder_popup_dialog")
+                    ) {
                     // Editable folder title + close button
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -222,8 +226,6 @@ fun FolderOverlay(
                                 items = folder.apps,
                                 key = { it.componentKey }
                             ) { app ->
-                                var itemMenuExpanded by remember { mutableStateOf(false) }
-
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(18.dp))
@@ -232,7 +234,7 @@ fun FolderOverlay(
                                                 onDismiss()
                                                 onAppClick(app)
                                             },
-                                            onLongClick = { itemMenuExpanded = true }
+                                            onLongClick = { onAppLongClick(app, folder.id) }
                                         )
                                         .padding(vertical = 8.dp, horizontal = 4.dp)
                                         .testTag("folder_app_${app.packageName}"),
@@ -249,28 +251,8 @@ fun FolderOverlay(
                                         )
                                         Spacer(modifier = Modifier.height(6.dp))
                                         LauncherIconLabel(
-                                            text = app.label,
+                                            text = app.displayLabel,
                                             modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-
-                                    DropdownMenu(
-                                        expanded = itemMenuExpanded,
-                                        onDismissRequest = { itemMenuExpanded = false }
-                                    ) {
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.remove_from_folder)) },
-                                            onClick = {
-                                                itemMenuExpanded = false
-                                                onMoveAppOut(folder.id, app)
-                                            }
-                                        )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(R.string.app_info)) },
-                                            onClick = {
-                                                itemMenuExpanded = false
-                                                onAppInfo(app)
-                                            }
                                         )
                                     }
                                 }
@@ -305,6 +287,7 @@ fun FolderOverlay(
                             Text(stringResource(R.string.dissolve_folder))
                         }
                     }
+                }
                 }
             }
         }

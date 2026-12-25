@@ -37,6 +37,7 @@ import com.example.ui.theme.LocalGlassTokens
 fun PageControlsBar(
     pageCount: Int,
     currentPage: Int,
+    hasDashboardPage: Boolean,
     onSelectPage: (Int) -> Unit,
     onOpenPageManager: () -> Unit,
     onOpenAppDrawer: () -> Unit,
@@ -71,7 +72,7 @@ fun PageControlsBar(
             )
         }
 
-        // Animated page indicator dots
+        // Animated page indicator dots (index 0 is Dashboard when enabled)
         Row(
             modifier = Modifier
                 .clip(RoundedCornerShape(50))
@@ -83,23 +84,40 @@ fun PageControlsBar(
         ) {
             for (index in 0 until pageCount) {
                 val isSelected = index == currentPage
-                val dotWidth by animateDpAsState(
-                    targetValue = if (isSelected) 20.dp else 7.dp,
-                    label = "page_dot_w"
-                )
+                val isDashboardDot = hasDashboardPage && index == 0
                 val dotColor by animateColorAsState(
                     targetValue = if (isSelected) MaterialTheme.colorScheme.primary else glass.overlayTextMuted.copy(alpha = 0.45f),
                     label = "page_dot_c"
                 )
-                Box(
-                    modifier = Modifier
-                        .height(7.dp)
-                        .width(dotWidth)
-                        .clip(CircleShape)
-                        .background(dotColor)
-                        .clickable { onSelectPage(index) }
-                        .testTag("page_indicator_$index")
-                )
+                if (isDashboardDot) {
+                    val dashWidth by animateDpAsState(
+                        targetValue = if (isSelected) 18.dp else 10.dp,
+                        label = "dash_dot_w"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(7.dp)
+                            .width(dashWidth)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(dotColor)
+                            .clickable { onSelectPage(index) }
+                            .testTag("page_indicator_dashboard")
+                    )
+                } else {
+                    val dotWidth by animateDpAsState(
+                        targetValue = if (isSelected) 20.dp else 7.dp,
+                        label = "page_dot_w"
+                    )
+                    Box(
+                        modifier = Modifier
+                            .height(7.dp)
+                            .width(dotWidth)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                            .clickable { onSelectPage(index) }
+                            .testTag("page_indicator_$index")
+                    )
+                }
             }
         }
 

@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items as lazyItems
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
@@ -97,6 +99,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.AppInfo
+import com.example.model.DrawerSortOrder
 import com.example.model.DrawerTab
 import com.example.model.ProfileStatus
 import com.example.model.UserProfileType
@@ -125,10 +128,13 @@ fun FullAppDrawer(
     drawerTabs: List<DrawerTab>,
     profileStatus: ProfileStatus,
     columns: Int,
+    sortOrder: DrawerSortOrder,
+    compactMode: Boolean,
     autoFocusSearch: Boolean,
     onDismiss: () -> Unit,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo) -> Unit,
+    onSortOrderChange: (DrawerSortOrder) -> Unit,
     onOpenHiddenApps: () -> Unit,
     onCreateTab: (String) -> Unit,
     onDeleteTab: (Long) -> Unit,
@@ -181,7 +187,13 @@ fun FullAppDrawer(
             }
         }
 
-        val visibleApps = remember(apps, query, activeTab, drawerTabs) {
+        val recentApps = remember(apps) {
+            apps.filter { !it.isHidden && it.lastLaunchedAt > 0L }
+                .sortedByDescending { it.lastLaunchedAt }
+                .take(6)
+        }
+
+        val visibleApps = remember(apps, query, activeTab, drawerTabs, sortOrder) {
             val nonHidden = apps.filter { !it.isHidden }
             val trimmed = query.trim()
             val baseList = if (trimmed.isNotEmpty()) {
@@ -203,7 +215,18 @@ fun FullAppDrawer(
                     }
                 }
             }
-            baseList.sortedBy { it.displayLabel.lowercase() }
+            when (sortOrder) {
+                DrawerSortOrder.ALPHABETICAL -> baseList.sortedBy { it.displayLabel.lowercase() }
+                DrawerSortOrder.MOST_USED -> baseList.sortedWith(
+                    compareByDescending<AppInfo> { it.launchCount }
+                        .thenByDescending { it.lastLaunchedAt }
+                        .thenBy { it.displayLabel.lowercase() }
+                )
+                DrawerSortOrder.RECENT -> baseList.sortedWith(
+                    compareByDescending<AppInfo> { it.lastLaunchedAt }
+                        .thenBy { it.displayLabel.lowercase() }
+                )
+            }
         }
 
         // Map first letter -> first index in visibleApps for A-Z fast scroll
@@ -423,6 +446,87 @@ fun FullAppDrawer(
                     )
                 }
 
+                // Compact sort chips row (A-Z / Most used / Recent)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    DrawerSortOrder.entries.forEach { order ->
+                        val labelRes = when (order) {
+                            DrawerSortOrder.ALPHABETICAL -> R.string.drawer_sort_alpha
+                            DrawerSortOrder.MOST_USED -> R.string.drawer_sort_most_used
+                            DrawerSortOrder.RECENT -> R.string.drawer_sort_recent
+                        }
+                        FilterChip(
+                            selected = sortOrder == order,
+                            onClick = { onSortOrderChange(order) },
+                            label = {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            },
+                            modifier = Modifier.testTag("drawer_sort_${order.name.lowercase()}")
+                        )
+                    }
+                }
+
+                // Recently used apps horizontal strip (local launch history)
+                if (query.isEmpty() && activeTab == ActiveDrawerTab.All && recentApps.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.drawer_recent_section),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 2.dp)
+                    )
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(if (compactMode) 4.dp else 8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("drawer_recent_row")
+                    ) {
+                        lazyItems(recentApps, key = { "recent_${it.componentKey}" }) { app ->
+                            Column(
+                                modifier = Modifier
+                                    .width(if (compactMode) 60.dp else 68.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .combinedClickable(
+                                        onClick = {
+                                            keyboard?.hide()
+                                            onDismiss()
+                                            onAppClick(app)
+                                        },
+                                        onLongClick = { onAppLongClick(app) }
+                                    )
+                                    .padding(vertical = if (compactMode) 4.dp else 6.dp, horizontal = 2.dp)
+                                    .testTag("drawer_recent_${app.packageName}"),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                AppIconImage(
+                                    app = app,
+                                    iconBitmap = icons[app.componentKey],
+                                    size = if (compactMode) 42.dp else 46.dp
+                                )
+                                Spacer(modifier = Modifier.height(3.dp))
+                                Text(
+                                    text = app.displayLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(if (compactMode) 2.dp else 6.dp))
+                }
+
                 // Contextual tab toolbar (Work Pause/Resume, Private Lock/Unlock, Custom Tab Edit/Delete)
                 when (val current = activeTab) {
                     ActiveDrawerTab.Work -> {
@@ -567,18 +671,24 @@ fun FullAppDrawer(
                             }
                         }
                     } else {
+                        val showFastScroll = query.isEmpty() && sortOrder == DrawerSortOrder.ALPHABETICAL && visibleApps.size >= 8
                         LazyVerticalGrid(
                             state = gridState,
                             columns = GridCells.Fixed(columns),
-                            contentPadding = PaddingValues(start = 12.dp, end = 34.dp, top = 6.dp, bottom = 28.dp),
-                            verticalArrangement = Arrangement.spacedBy(14.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            contentPadding = PaddingValues(
+                                start = if (compactMode) 8.dp else 12.dp,
+                                end = if (showFastScroll) 34.dp else (if (compactMode) 8.dp else 12.dp),
+                                top = if (compactMode) 2.dp else 6.dp,
+                                bottom = 24.dp
+                            ),
+                            verticalArrangement = Arrangement.spacedBy(if (compactMode) 6.dp else 14.dp),
+                            horizontalArrangement = Arrangement.spacedBy(if (compactMode) 2.dp else 4.dp),
                             modifier = Modifier.fillMaxSize()
                         ) {
                             items(visibleApps, key = { it.componentKey }) { app ->
                                 Column(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(16.dp))
+                                        .clip(RoundedCornerShape(14.dp))
                                         .combinedClickable(
                                             onClick = {
                                                 keyboard?.hide()
@@ -587,16 +697,35 @@ fun FullAppDrawer(
                                             },
                                             onLongClick = { onAppLongClick(app) }
                                         )
-                                        .padding(vertical = 8.dp, horizontal = 4.dp)
+                                        .padding(
+                                            vertical = if (compactMode) 5.dp else 8.dp,
+                                            horizontal = if (compactMode) 2.dp else 4.dp
+                                        )
                                         .testTag("drawer_app_${app.packageName}"),
                                     horizontalAlignment = Alignment.CenterHorizontally
                                 ) {
-                                    AppIconImage(
-                                        app = app,
-                                        iconBitmap = icons[app.componentKey],
-                                        size = 54.dp
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
+                                    Box(contentAlignment = Alignment.BottomEnd) {
+                                        AppIconImage(
+                                            app = app,
+                                            iconBitmap = icons[app.componentKey],
+                                            size = if (compactMode) 46.dp else 54.dp
+                                        )
+                                        if (sortOrder == DrawerSortOrder.MOST_USED && app.launchCount > 0) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(MaterialTheme.colorScheme.primaryContainer)
+                                                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = stringResource(R.string.drawer_launch_count, app.launchCount),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Spacer(modifier = Modifier.height(if (compactMode) 3.dp else 6.dp))
                                     Text(
                                         text = app.displayLabel,
                                         style = MaterialTheme.typography.labelSmall,
@@ -609,8 +738,8 @@ fun FullAppDrawer(
                             }
                         }
 
-                        // Alphabetical A-Z fast scrollbar
-                        if (query.isEmpty() && visibleApps.size >= 8) {
+                        // Alphabetical A-Z fast scrollbar (only in alphabetical sort)
+                        if (showFastScroll) {
                             AlphabetFastScroller(
                                 availableLetters = letterIndexMap.keys,
                                 activeLetter = activeFastScrollLetter,

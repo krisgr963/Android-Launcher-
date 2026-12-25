@@ -268,4 +268,40 @@
     <string name="dashboard_organize_checklist">Organize / Make Checklist</string>
     <string name="dashboard_organizing">Organizing…</string>
     <string name="dashboard_checklist_organized">Added %1$d items to checklist</string>
+
+    <!-- Phase 7: Custom Wallpaper, First-Run Setup, Top/Bottom Search, Icon Swipe-Up, Recents/Sort, Compact Mode -->
+    <string name="settings_wallpaper_custom">Custom photo</string>
+    <string name="wallpaper_pick_photo">Pick photo wallpaper</string>
+    <string name="wallpaper_change_photo">Change photo</string>
+    <string name="wallpaper_clear_photo">Reset photo</string>
+    <string name="wallpaper_custom_saved">Custom wallpaper updated</string>
+    <string name="wallpaper_custom_failed">Could not load selected image</string>
+    <string name="settings_compact_mode">Compact density</string>
+    <string name="settings_compact_mode_desc">Tighter spacing across home grid, dock, drawer, and dashboard</string>
+    <string name="settings_search_position">Quick search bar</string>
+    <string name="search_pos_top">Top</string>
+    <string name="search_pos_bottom">Bottom</string>
+    <string name="search_pos_both">Both</string>
+    <string name="action_swipe_up_shortcut">Swipe-up shortcut</string>
+    <string name="swipe_up_picker_title">Swipe up on %1$s</string>
+    <string name="swipe_up_picker_none">None (disabled)</string>
+    <string name="swipe_up_assigned">Swipe up: %1$s</string>
+    <string name="swipe_up_picker_search">Filter apps…</string>
+    <string name="drawer_recent_section">Recently used</string>
+    <string name="drawer_sort_alpha">A–Z</string>
+    <string name="drawer_sort_most_used">Most used</string>
+    <string name="drawer_sort_recent">Recent</string>
+    <string name="drawer_launch_count">%1$d×</string>
+    <string name="setup_welcome_title">Welcome to Slate Launcher</string>
+    <string name="setup_welcome_subtitle">Quick local setup — no extra permissions required.</string>
+    <string name="setup_step_indicator">Step %1$d of 3</string>
+    <string name="setup_step_style">Look &amp; Wallpaper</string>
+    <string name="setup_step_layout">Grid &amp; Search Bar</string>
+    <string name="setup_step_finish">Default &amp; Badges</string>
+    <string name="setup_step_finish_desc">Optionally set Slate as your default home screen or enable unread badges. You can change everything later in Settings.</string>
+    <string name="setup_next">Next</string>
+    <string name="setup_back">Back</string>
+    <string name="setup_skip">Skip</string>
+    <string name="setup_get_started">Get started</string>
+    <string name="settings_rerun_setup">Run setup guide</string>
 </resources>

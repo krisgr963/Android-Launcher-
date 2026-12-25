@@ -13,9 +13,11 @@ import com.example.data.db.LauncherPageEntity
 import com.example.data.prefs.LauncherSettingsDataStore
 import com.example.model.AccentStyle
 import com.example.model.BadgeStyle
+import com.example.model.DrawerSortOrder
 import com.example.model.GestureAction
 import com.example.model.IconShapeStyle
 import com.example.model.LauncherSettings
+import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
 import com.example.util.WidgetHostManager
@@ -95,6 +97,9 @@ class LauncherBackupManager(
                 put("swipeUpAction", settings.swipeUpAction.name)
                 put("swipeDownAction", settings.swipeDownAction.name)
                 put("doubleTapAction", settings.doubleTapAction.name)
+                put("searchBarPosition", settings.searchBarPosition.name)
+                put("drawerSortOrder", settings.drawerSortOrder.name)
+                put("compactMode", settings.compactMode)
             })
 
             put("pages", JSONArray().apply {
@@ -166,6 +171,7 @@ class LauncherBackupManager(
                         put("isHidden", m.isHidden)
                         put("customIconPackPkg", m.customIconPackPkg ?: JSONObject.NULL)
                         put("customIconName", m.customIconName ?: JSONObject.NULL)
+                        put("swipeUpComponentKey", m.swipeUpComponentKey ?: JSONObject.NULL)
                     })
                 }
             })
@@ -200,7 +206,10 @@ class LauncherBackupManager(
                 dashboardEnabled = settingsObj.optBoolean("dashboardEnabled", true),
                 swipeUpAction = parseEnum(settingsObj.optString("swipeUpAction"), GestureAction.APP_DRAWER),
                 swipeDownAction = parseEnum(settingsObj.optString("swipeDownAction"), GestureAction.NOTIFICATION_SHADE),
-                doubleTapAction = parseEnum(settingsObj.optString("doubleTapAction"), GestureAction.SEARCH)
+                doubleTapAction = parseEnum(settingsObj.optString("doubleTapAction"), GestureAction.SEARCH),
+                searchBarPosition = parseEnum(settingsObj.optString("searchBarPosition"), SearchBarPosition.BOTH),
+                drawerSortOrder = parseEnum(settingsObj.optString("drawerSortOrder"), DrawerSortOrder.ALPHABETICAL),
+                compactMode = settingsObj.optBoolean("compactMode", true)
             )
             settingsStore.replaceAll(restoredSettings)
         }
@@ -303,7 +312,8 @@ class LauncherBackupManager(
                         isFavorite = o.optBoolean("isFavorite", false),
                         isHidden = o.optBoolean("isHidden", false),
                         customIconPackPkg = o.optStringOrNull("customIconPackPkg"),
-                        customIconName = o.optStringOrNull("customIconName")
+                        customIconName = o.optStringOrNull("customIconName"),
+                        swipeUpComponentKey = o.optStringOrNull("swipeUpComponentKey")
                     )
                 )
             }

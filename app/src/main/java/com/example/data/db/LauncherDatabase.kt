@@ -17,7 +17,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         DrawerTabAppEntity::class,
         AppMetaEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class LauncherDatabase : RoomDatabase() {
@@ -59,6 +59,14 @@ abstract class LauncherDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `app_meta` ADD COLUMN `swipeUpComponentKey` TEXT")
+                db.execSQL("ALTER TABLE `app_meta` ADD COLUMN `launchCount` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `app_meta` ADD COLUMN `lastLaunchedAt` INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): LauncherDatabase {
             return instance ?: synchronized(this) {
                 instance ?: Room.databaseBuilder(
@@ -66,7 +74,7 @@ abstract class LauncherDatabase : RoomDatabase() {
                     LauncherDatabase::class.java,
                     "slate_launcher.db"
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
                     .build()
                     .also { instance = it }
             }

@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -87,6 +88,7 @@ fun HomePageGrid(
     rows: Int,
     showLabels: Boolean,
     iconScale: Float,
+    compactMode: Boolean,
     desktopLocked: Boolean,
     items: List<HomeItem>,
     icons: Map<String, ImageBitmap>,
@@ -95,6 +97,7 @@ fun HomePageGrid(
     dragController: DragController,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo, HomeItem) -> Unit,
+    onAppSwipeUp: (AppInfo) -> Unit,
     onFolderClick: (Long) -> Unit,
     onEmptySpaceLongPress: (Long, Int) -> Unit,
     onEmptySpaceDoubleTap: () -> Unit,
@@ -171,15 +174,21 @@ fun HomePageGrid(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 14.dp, vertical = 6.dp)
+            .padding(
+                horizontal = if (compactMode) 10.dp else 14.dp,
+                vertical = if (compactMode) 2.dp else 6.dp
+            )
             .testTag("home_page_grid_$pageId")
     ) {
         val cellWidth = maxWidth / columns
         val cellHeight = maxHeight / rows
         val cellWidthPx = with(density) { cellWidth.toPx() }.coerceAtLeast(1f)
         val cellHeightPx = with(density) { cellHeight.toPx() }.coerceAtLeast(1f)
-        val maxIconForCell = minOf(cellWidth, if (showLabels) cellHeight - 24.dp else cellHeight - 8.dp)
-        val iconSize = (maxIconForCell * 0.68f * iconScale).coerceIn(40.dp, 64.dp)
+        val maxIconForCell = minOf(
+            cellWidth,
+            if (showLabels) cellHeight - (if (compactMode) 18.dp else 24.dp) else cellHeight - 6.dp
+        )
+        val iconSize = (maxIconForCell * (if (compactMode) 0.72f else 0.68f) * iconScale).coerceIn(38.dp, 64.dp)
 
         // Tap empty backdrop to exit active widget resize mode
         if (activeWidgetId != null) {
@@ -242,11 +251,12 @@ fun HomePageGrid(
                             null -> "Empty slot ${cellIndex + 1}"
                         }
 
+                        val hasSwipeUp = item is HomeItem.App && !item.app.swipeUpComponentKey.isNullOrBlank()
                         Box(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxSize()
-                                .padding(3.dp)
+                                .padding(if (compactMode) 1.5.dp else 3.dp)
                                 .clip(RoundedCornerShape(18.dp))
                                 .background(highlightBg)
                                 .border(1.5.dp, highlightBorder, RoundedCornerShape(18.dp))
@@ -332,6 +342,36 @@ fun HomePageGrid(
                                             }
                                         )
                                     }
+                                }
+                                .pointerInput(item?.id, hasSwipeUp, activeWidgetId) {
+                                    if (item is HomeItem.App && hasSwipeUp && activeWidgetId == null) {
+                                        var accY = 0f
+                                        var fired = false
+                                        detectVerticalDragGestures(
+                                            onDragStart = {
+                                                accY = 0f
+                                                fired = false
+                                            },
+                                            onVerticalDrag = { change, dragAmount ->
+                                                if (fired) return@detectVerticalDragGestures
+                                                accY += dragAmount
+                                                if (accY < -44f) {
+                                                    change.consume()
+                                                    fired = true
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    onAppSwipeUp(item.app)
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                accY = 0f
+                                                fired = false
+                                            },
+                                            onDragCancel = {
+                                                accY = 0f
+                                                fired = false
+                                            }
+                                        )
+                                    }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -346,11 +386,22 @@ fun HomePageGrid(
                                     verticalArrangement = Arrangement.Center
                                 ) {
                                     when (item) {
-                                        is HomeItem.App -> AppIconImage(
-                                            app = item.app,
-                                            iconBitmap = icons[item.app.componentKey],
-                                            size = iconSize
-                                        )
+                                        is HomeItem.App -> Box(contentAlignment = Alignment.TopCenter) {
+                                            AppIconImage(
+                                                app = item.app,
+                                                iconBitmap = icons[item.app.componentKey],
+                                                size = iconSize
+                                            )
+                                            if (hasSwipeUp) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .offset(y = (-3).dp)
+                                                        .size(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
+                                                )
+                                            }
+                                        }
                                         is HomeItem.Folder -> FolderPreviewIcon(
                                             apps = item.apps,
                                             icons = icons,
@@ -359,7 +410,7 @@ fun HomePageGrid(
                                         is HomeItem.Widget -> Unit
                                     }
                                     if (showLabels) {
-                                        Spacer(modifier = Modifier.height(5.dp))
+                                        Spacer(modifier = Modifier.height(if (compactMode) 2.dp else 5.dp))
                                         val labelText = when (item) {
                                             is HomeItem.App -> item.app.displayLabel
                                             is HomeItem.Folder -> item.title

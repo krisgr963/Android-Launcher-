@@ -30,6 +30,7 @@ import androidx.compose.material.icons.outlined.Palette
 import androidx.compose.material.icons.outlined.RemoveCircleOutline
 import androidx.compose.material.icons.outlined.Star
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.SwipeUp
 import androidx.compose.material.icons.outlined.Tab
 import androidx.compose.material.icons.outlined.Visibility
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -68,12 +69,14 @@ fun AppContextMenuDialog(
     state: AppContextMenuState,
     icons: Map<String, ImageBitmap>,
     drawerTabs: List<DrawerTab>,
+    assignedSwipeUpLabel: String?,
     loadShortcuts: suspend (AppInfo) -> List<AppShortcutInfo>,
     onDismiss: () -> Unit,
     onShortcutClick: (AppShortcutInfo) -> Unit,
     onAddToHome: () -> Unit,
     onMoveOutOfFolder: () -> Unit,
     onRemoveFromHome: () -> Unit,
+    onConfigureSwipeUp: () -> Unit,
     onToggleFavorite: () -> Unit,
     onToggleTab: (Long) -> Unit,
     onRename: () -> Unit,
@@ -195,6 +198,17 @@ fun AppContextMenuDialog(
                     )
                 }
                 AppContextOrigin.HOME, AppContextOrigin.DOCK -> {
+                    ContextMenuActionRow(
+                        icon = Icons.Outlined.SwipeUp,
+                        label = if (!assignedSwipeUpLabel.isNullOrBlank()) {
+                            stringResource(R.string.swipe_up_assigned, assignedSwipeUpLabel)
+                        } else {
+                            stringResource(R.string.action_swipe_up_shortcut)
+                        },
+                        tint = if (!assignedSwipeUpLabel.isNullOrBlank()) MaterialTheme.colorScheme.primary else null,
+                        onClick = onConfigureSwipeUp,
+                        testTag = "ctx_swipe_up_shortcut"
+                    )
                     ContextMenuActionRow(
                         icon = Icons.Outlined.RemoveCircleOutline,
                         label = stringResource(R.string.remove_from_home),

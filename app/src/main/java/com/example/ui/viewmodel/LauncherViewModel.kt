@@ -26,6 +26,7 @@ import com.example.model.ContactMatch
 import com.example.model.DashboardData
 import com.example.model.DeviceStatus
 import com.example.model.DragSource
+import com.example.model.DrawerSortOrder
 import com.example.model.DrawerTab
 import com.example.model.DropTarget
 import com.example.model.EmptySpaceMenuState
@@ -38,6 +39,7 @@ import com.example.model.LauncherSettings
 import com.example.model.LauncherUiState
 import com.example.model.ProfileStatus
 import com.example.model.QuickChecklistItem
+import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.UniversalSearchState
 import com.example.model.WallpaperStyle
@@ -75,6 +77,9 @@ class LauncherViewModel(
     private val appContextMenu = MutableStateFlow<AppContextMenuState?>(null)
     private val renameTarget = MutableStateFlow<AppInfo?>(null)
     private val iconPickerTarget = MutableStateFlow<AppInfo?>(null)
+    private val swipeUpPickerTarget = MutableStateFlow<AppInfo?>(null)
+    private val isSetupFlowOpen = MutableStateFlow(false)
+    private var hasAutoOpenedSetup = false
     private val activeWidgetId = MutableStateFlow<Long?>(null)
     private val currentPageIndex = MutableStateFlow(0)
     private val isInitializing = MutableStateFlow(true)
@@ -119,13 +124,24 @@ class LauncherViewModel(
         isHiddenAppsOpen,
         isHiddenAppsUnlocked,
         appContextMenu,
-        combine(renameTarget, iconPickerTarget) { r, i -> r to i },
+        combine(renameTarget, iconPickerTarget, swipeUpPickerTarget) { r, i, s -> Triple(r, i, s) },
         combine(
             combine(isInitializing, currentPageIndex) { l, p -> l to p },
-            showUnlockDesktopPrompt
-        ) { lp, lockPrompt -> Triple(lp.first, lp.second, lockPrompt) }
-    ) { hiddenOpen, hiddenUnlocked, ctxMenu, ri, lpl ->
-        GroupC(hiddenOpen, hiddenUnlocked, ctxMenu, ri.first, ri.second, lpl.first, lpl.second, lpl.third)
+            combine(showUnlockDesktopPrompt, isSetupFlowOpen) { lockPrompt, setupOpen -> lockPrompt to setupOpen }
+        ) { lp, flags -> GroupCFlags(lp.first, lp.second, flags.first, flags.second) }
+    ) { hiddenOpen, hiddenUnlocked, ctxMenu, ris, flags ->
+        GroupC(
+            isHiddenAppsOpen = hiddenOpen,
+            isHiddenAppsUnlocked = hiddenUnlocked,
+            appContextMenu = ctxMenu,
+            renameTarget = ris.first,
+            iconPickerTarget = ris.second,
+            swipeUpPickerTarget = ris.third,
+            isLoading = flags.isLoading,
+            pageIdx = flags.pageIdx,
+            showUnlockDesktopPrompt = flags.showUnlockDesktopPrompt,
+            isSetupFlowOpen = flags.isSetupFlowOpen
+        )
     }
 
     private val phase4Bundle = combine(
@@ -270,6 +286,8 @@ class LauncherViewModel(
             appContextMenu = c.appContextMenu,
             renameTarget = c.renameTarget,
             iconPickerTarget = c.iconPickerTarget,
+            swipeUpPickerTarget = c.swipeUpPickerTarget,
+            isSetupFlowOpen = c.isSetupFlowOpen,
             activeWidgetId = validActiveWidgetId,
             currentPageIndex = safePageIdx
         )
@@ -295,6 +313,16 @@ class LauncherViewModel(
             appRepository.removedPackages.collect { removedPkg ->
                 repository.handlePackageRemoved(removedPkg)
                 iconPacks.value = repository.getInstalledIconPacks()
+            }
+        }
+        viewModelScope.launch {
+            combine(isInitializing, repository.settings) { loading, settings ->
+                loading to settings.onboardingCompleted
+            }.collect { (loading, completed) ->
+                if (!loading && !completed && !hasAutoOpenedSetup) {
+                    hasAutoOpenedSetup = true
+                    isSetupFlowOpen.value = true
+                }
             }
         }
     }
@@ -354,6 +382,7 @@ class LauncherViewModel(
         appContextMenu.value = null
         renameTarget.value = null
         iconPickerTarget.value = null
+        swipeUpPickerTarget.value = null
         activeWidgetId.value = null
         currentPageIndex.value = 0
     }
@@ -526,15 +555,54 @@ class LauncherViewModel(
         val top = uiState.value.searchResults.firstOrNull() ?: return false
         val launched = repository.launchApp(top)
         if (launched) {
+            viewModelScope.launch { repository.recordAppLaunch(top.componentKey) }
             searchQuery.value = ""
         }
         return launched
     }
 
     fun launchApp(app: AppInfo) {
-        repository.launchApp(app)
+        val launched = repository.launchApp(app)
+        if (launched) {
+            viewModelScope.launch { repository.recordAppLaunch(app.componentKey) }
+        }
         if (searchQuery.value.isNotEmpty()) {
             searchQuery.value = ""
+        }
+    }
+
+    fun launchSwipeUpShortcut(sourceApp: AppInfo) {
+        val targetKey = sourceApp.swipeUpComponentKey ?: return
+        val targetApp = uiState.value.installedApps.firstOrNull { it.componentKey == targetKey } ?: return
+        launchApp(targetApp)
+    }
+
+    fun openSwipeUpPicker(app: AppInfo) {
+        appContextMenu.value = null
+        swipeUpPickerTarget.value = app
+    }
+
+    fun dismissSwipeUpPicker() {
+        swipeUpPickerTarget.value = null
+    }
+
+    fun saveSwipeUpTarget(app: AppInfo, targetComponentKey: String?) {
+        viewModelScope.launch {
+            repository.setSwipeUpTarget(app.componentKey, targetComponentKey)
+            swipeUpPickerTarget.value = null
+        }
+    }
+
+    fun openSetupFlow() {
+        isSettingsOpen.value = false
+        isSetupFlowOpen.value = true
+    }
+
+    fun completeSetupFlow() {
+        hasAutoOpenedSetup = true
+        isSetupFlowOpen.value = false
+        viewModelScope.launch {
+            repository.setOnboardingCompleted(true)
         }
     }
 
@@ -930,6 +998,22 @@ class LauncherViewModel(
     fun setFontScale(scale: Float) = viewModelScope.launch { repository.setFontScale(scale) }
     fun setClock24h(is24h: Boolean) = viewModelScope.launch { repository.setClock24h(is24h) }
     fun setWallpaper(style: WallpaperStyle) = viewModelScope.launch { repository.setWallpaper(style) }
+    fun saveCustomWallpaper(path: String) = viewModelScope.launch {
+        repository.setCustomWallpaper(path, System.currentTimeMillis())
+        repository.setWallpaper(WallpaperStyle.CUSTOM)
+    }
+    fun clearCustomWallpaper() = viewModelScope.launch {
+        repository.setCustomWallpaper(null, System.currentTimeMillis())
+        if (uiState.value.settings.wallpaper == WallpaperStyle.CUSTOM) {
+            repository.setWallpaper(WallpaperStyle.OBSIDIAN)
+        }
+    }
+    fun setSearchBarPosition(position: SearchBarPosition) =
+        viewModelScope.launch { repository.setSearchBarPosition(position) }
+    fun setDrawerSortOrder(order: DrawerSortOrder) =
+        viewModelScope.launch { repository.setDrawerSortOrder(order) }
+    fun setCompactMode(enabled: Boolean) =
+        viewModelScope.launch { repository.setCompactMode(enabled) }
     fun setBadgeStyle(style: BadgeStyle) = viewModelScope.launch { repository.setBadgeStyle(style) }
     fun setAutoFocusDrawerSearch(enabled: Boolean) = viewModelScope.launch { repository.setAutoFocusDrawerSearch(enabled) }
     fun setHiddenAppsBiometricLock(enabled: Boolean) = viewModelScope.launch { repository.setHiddenAppsBiometricLock(enabled) }
@@ -1006,15 +1090,24 @@ class LauncherViewModel(
         val activeWidgetId: Long?
     )
 
+    private data class GroupCFlags(
+        val isLoading: Boolean,
+        val pageIdx: Int,
+        val showUnlockDesktopPrompt: Boolean,
+        val isSetupFlowOpen: Boolean
+    )
+
     private data class GroupC(
         val isHiddenAppsOpen: Boolean,
         val isHiddenAppsUnlocked: Boolean,
         val appContextMenu: AppContextMenuState?,
         val renameTarget: AppInfo?,
         val iconPickerTarget: AppInfo?,
+        val swipeUpPickerTarget: AppInfo?,
         val isLoading: Boolean,
         val pageIdx: Int,
-        val showUnlockDesktopPrompt: Boolean
+        val showUnlockDesktopPrompt: Boolean,
+        val isSetupFlowOpen: Boolean
     )
 
     class Factory(

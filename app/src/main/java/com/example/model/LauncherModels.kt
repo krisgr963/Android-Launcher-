@@ -3,7 +3,20 @@ package com.example.model
 enum class WallpaperStyle {
     OBSIDIAN,
     DUSK,
-    MINIMAL
+    MINIMAL,
+    CUSTOM
+}
+
+enum class SearchBarPosition {
+    TOP,
+    BOTTOM,
+    BOTH
+}
+
+enum class DrawerSortOrder {
+    ALPHABETICAL,
+    MOST_USED,
+    RECENT
 }
 
 enum class ThemeMode {
@@ -69,7 +82,10 @@ data class AppInfo(
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
     val customIconPackPkg: String? = null,
-    val customIconName: String? = null
+    val customIconName: String? = null,
+    val swipeUpComponentKey: String? = null,
+    val launchCount: Int = 0,
+    val lastLaunchedAt: Long = 0L
 ) {
     /**
      * Keeps personal profile keys identical to Phase 1/2 ("pkg/activity") for backward
@@ -157,6 +173,12 @@ data class LauncherSettings(
     val desktopLocked: Boolean = false,
     val is24HourClock: Boolean = false,
     val wallpaper: WallpaperStyle = WallpaperStyle.OBSIDIAN,
+    val customWallpaperPath: String? = null,
+    val customWallpaperVersion: Long = 0L,
+    val searchBarPosition: SearchBarPosition = SearchBarPosition.BOTH,
+    val drawerSortOrder: DrawerSortOrder = DrawerSortOrder.ALPHABETICAL,
+    val compactMode: Boolean = true,
+    val onboardingCompleted: Boolean = false,
     val iconPackPackage: String? = null,
     val badgeStyle: BadgeStyle = BadgeStyle.COUNT,
     val autoFocusDrawerSearch: Boolean = false,
@@ -442,6 +464,8 @@ data class LauncherUiState(
     val appContextMenu: AppContextMenuState? = null,
     val renameTarget: AppInfo? = null,
     val iconPickerTarget: AppInfo? = null,
+    val swipeUpPickerTarget: AppInfo? = null,
+    val isSetupFlowOpen: Boolean = false,
     val activeWidgetId: Long? = null,
     val currentPageIndex: Int = 0
 ) {

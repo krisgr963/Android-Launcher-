@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -13,7 +14,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.DeleteOutline
 import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.RestartAlt
 import androidx.compose.material.icons.outlined.ViewCarousel
 import androidx.compose.material.icons.outlined.VisibilityOff
@@ -49,6 +53,7 @@ import com.example.model.GestureAction
 import com.example.model.IconPackInfo
 import com.example.model.IconShapeStyle
 import com.example.model.LauncherSettings
+import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
 import kotlin.math.roundToInt
@@ -70,6 +75,10 @@ fun SettingsSheet(
     onGlassOpacityChange: (Float) -> Unit,
     onDesktopLockedChange: (Boolean) -> Unit,
     onWallpaperChange: (WallpaperStyle) -> Unit,
+    onPickCustomWallpaper: () -> Unit,
+    onClearCustomWallpaper: () -> Unit,
+    onCompactModeChange: (Boolean) -> Unit,
+    onSearchPositionChange: (SearchBarPosition) -> Unit,
     onColumnsChange: (Int) -> Unit,
     onRowsChange: (Int) -> Unit,
     onDrawerColumnsChange: (Int) -> Unit,
@@ -91,6 +100,7 @@ fun SettingsSheet(
     onDoubleTapActionChange: (GestureAction) -> Unit,
     onOpenHiddenApps: () -> Unit,
     onOpenPageManager: () -> Unit,
+    onOpenSetupFlow: () -> Unit,
     onSetDefaultLauncher: () -> Unit,
     onExportBackup: () -> Unit,
     onImportBackup: () -> Unit,
@@ -154,26 +164,100 @@ fun SettingsSheet(
                 testTag = "settings_clock_24h_switch"
             )
 
+            ToggleRow(
+                label = stringResource(R.string.settings_compact_mode),
+                subtitle = stringResource(R.string.settings_compact_mode_desc),
+                checked = settings.compactMode,
+                onCheckedChange = onCompactModeChange,
+                testTag = "settings_compact_mode_switch"
+            )
+
             Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = stringResource(R.string.settings_search_position),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SearchBarPosition.entries.forEach { pos ->
+                    val labelRes = when (pos) {
+                        SearchBarPosition.TOP -> R.string.search_pos_top
+                        SearchBarPosition.BOTTOM -> R.string.search_pos_bottom
+                        SearchBarPosition.BOTH -> R.string.search_pos_both
+                    }
+                    FilterChip(
+                        selected = settings.searchBarPosition == pos,
+                        onClick = { onSearchPositionChange(pos) },
+                        label = { Text(stringResource(labelRes)) },
+                        modifier = Modifier.testTag("search_pos_chip_${pos.name.lowercase()}")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = stringResource(R.string.settings_wallpaper),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 WallpaperStyle.entries.forEach { style ->
                     val labelRes = when (style) {
                         WallpaperStyle.OBSIDIAN -> R.string.settings_wallpaper_obsidian
                         WallpaperStyle.DUSK -> R.string.settings_wallpaper_dusk
                         WallpaperStyle.MINIMAL -> R.string.settings_wallpaper_minimal
+                        WallpaperStyle.CUSTOM -> R.string.settings_wallpaper_custom
                     }
                     FilterChip(
                         selected = settings.wallpaper == style,
-                        onClick = { onWallpaperChange(style) },
+                        onClick = {
+                            if (style == WallpaperStyle.CUSTOM && settings.customWallpaperPath.isNullOrBlank()) {
+                                onPickCustomWallpaper()
+                            } else {
+                                onWallpaperChange(style)
+                            }
+                        },
                         label = { Text(stringResource(labelRes)) },
                         modifier = Modifier.testTag("wallpaper_chip_${style.name.lowercase()}")
                     )
+                }
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onPickCustomWallpaper,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("settings_pick_wallpaper_button")
+                ) {
+                    Icon(Icons.Outlined.Image, contentDescription = null)
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        stringResource(
+                            if (settings.customWallpaperPath.isNullOrBlank()) R.string.wallpaper_pick_photo
+                            else R.string.wallpaper_change_photo
+                        )
+                    )
+                }
+                if (!settings.customWallpaperPath.isNullOrBlank()) {
+                    OutlinedButton(
+                        onClick = onClearCustomWallpaper,
+                        shape = RoundedCornerShape(16.dp),
+                        modifier = Modifier.testTag("settings_clear_wallpaper_button")
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = stringResource(R.string.wallpaper_clear_photo))
+                    }
                 }
             }
 
@@ -420,6 +504,19 @@ fun SettingsSheet(
                 Icon(Icons.Outlined.Home, contentDescription = null)
                 Spacer(modifier = Modifier.width(8.dp))
                 Text(stringResource(R.string.set_default_launcher))
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+            OutlinedButton(
+                onClick = onOpenSetupFlow,
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_rerun_setup_button")
+            ) {
+                Icon(Icons.Outlined.AutoAwesome, contentDescription = null)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.settings_rerun_setup))
             }
 
             HorizontalDivider(modifier = Modifier.padding(vertical = 14.dp))

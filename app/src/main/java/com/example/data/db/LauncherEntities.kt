@@ -95,5 +95,8 @@ data class AppMetaEntity(
     val isFavorite: Boolean = false,
     val isHidden: Boolean = false,
     val customIconPackPkg: String? = null,
-    val customIconName: String? = null
+    val customIconName: String? = null,
+    val swipeUpComponentKey: String? = null,
+    val launchCount: Int = 0,
+    val lastLaunchedAt: Long = 0L
 )

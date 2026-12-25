@@ -219,6 +219,25 @@ interface LauncherDao {
     }
 
     @Transaction
+    suspend fun setSwipeUpTarget(componentKey: String, targetComponentKey: String?) {
+        val existing = getAppMeta(componentKey) ?: AppMetaEntity(componentKey = componentKey)
+        upsertAppMeta(
+            existing.copy(swipeUpComponentKey = targetComponentKey?.takeIf { it.isNotBlank() })
+        )
+    }
+
+    @Transaction
+    suspend fun recordAppLaunch(componentKey: String, timestamp: Long) {
+        val existing = getAppMeta(componentKey) ?: AppMetaEntity(componentKey = componentKey)
+        upsertAppMeta(
+            existing.copy(
+                launchCount = existing.launchCount + 1,
+                lastLaunchedAt = timestamp
+            )
+        )
+    }
+
+    @Transaction
     suspend fun toggleAppInDrawerTab(tabId: Long, componentKey: String) {
         val exists = getDrawerTabAppsOnce(tabId).any { it.componentKey == componentKey }
         if (exists) {

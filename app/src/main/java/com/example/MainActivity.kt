@@ -9,6 +9,7 @@ import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.LaunchedEffect
@@ -26,6 +27,7 @@ import com.example.ui.viewmodel.LauncherViewModel
 import android.Manifest
 import com.example.util.BiometricHelper
 import com.example.util.ContactsSearchHelper
+import com.example.util.CustomWallpaperHelper
 import com.example.util.DeviceStatusHelper
 import com.example.util.LauncherIntents
 import kotlinx.coroutines.launch
@@ -84,6 +86,29 @@ class MainActivity : FragmentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         viewModel.updateContactsPermissionStatus(granted)
+    }
+
+    private val pickWallpaperLauncher = registerForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        uri ?: return@registerForActivityResult
+        lifecycleScope.launch {
+            val savedPath = CustomWallpaperHelper.saveFromUri(this@MainActivity, uri)
+            if (savedPath != null) {
+                viewModel.saveCustomWallpaper(savedPath)
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.wallpaper_custom_saved),
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.wallpaper_custom_failed),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -150,6 +175,17 @@ class MainActivity : FragmentActivity() {
                             viewModel.updateContactsPermissionStatus(true)
                         } else {
                             contactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
+                        }
+                    },
+                    onPickCustomWallpaper = {
+                        pickWallpaperLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    onClearCustomWallpaper = {
+                        lifecycleScope.launch {
+                            CustomWallpaperHelper.clear(this@MainActivity)
+                            viewModel.clearCustomWallpaper()
                         }
                     },
                     viewModel = viewModel

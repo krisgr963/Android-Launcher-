@@ -5,13 +5,17 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -53,10 +57,12 @@ fun DockBar(
     dockItems: List<HomeItem>,
     icons: Map<String, ImageBitmap>,
     iconScale: Float,
+    compactMode: Boolean,
     desktopLocked: Boolean,
     dragController: DragController,
     onAppClick: (AppInfo) -> Unit,
     onAppLongClick: (AppInfo, HomeItem) -> Unit,
+    onAppSwipeUp: (AppInfo) -> Unit,
     onFolderClick: (Long) -> Unit,
     onDropComplete: (DragSource, DropTarget) -> Unit,
     onRemoveItem: (HomeItem) -> Unit,
@@ -66,14 +72,19 @@ fun DockBar(
     val glass = LocalGlassTokens.current
     val haptic = LocalHapticFeedback.current
     val itemsBySlot = remember(dockItems) { dockItems.associateBy { it.cellIndex } }
-    val dockShape = RoundedCornerShape(30.dp)
-    val baseIconSize = (54.dp * iconScale).coerceIn(44.dp, 62.dp)
+    val dockShape = RoundedCornerShape(if (compactMode) 24.dp else 30.dp)
+    val dockHeight = if (compactMode) 66.dp else 80.dp
+    val slotHeight = if (compactMode) 56.dp else 64.dp
+    val baseIconSize = ((if (compactMode) 48.dp else 54.dp) * iconScale).coerceIn(40.dp, 62.dp)
 
     Box(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .padding(
+                horizontal = if (compactMode) 12.dp else 16.dp,
+                vertical = if (compactMode) 4.dp else 10.dp
+            )
             .testTag("launcher_dock")
     ) {
         GlassBackdropBox(
@@ -81,14 +92,14 @@ fun DockBar(
             shape = dockShape,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(80.dp)
+                .height(dockHeight)
                 .border(1.dp, glass.glassBorder, dockShape)
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(80.dp)
-                    .padding(horizontal = 8.dp),
+                    .height(dockHeight)
+                    .padding(horizontal = if (compactMode) 6.dp else 8.dp),
                 horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -123,13 +134,14 @@ fun DockBar(
                         null -> stringResource(R.string.drag_target_dock)
                     }
 
+                    val hasSwipeUp = item is HomeItem.App && !item.app.swipeUpComponentKey.isNullOrBlank()
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(64.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .height(slotHeight)
+                            .clip(RoundedCornerShape(18.dp))
                             .background(highlightBg)
-                            .border(1.5.dp, highlightBorder, RoundedCornerShape(20.dp))
+                            .border(1.5.dp, highlightBorder, RoundedCornerShape(18.dp))
                             .onGloballyPositioned { coords ->
                                 slotOriginInRoot = coords.positionInRoot()
                                 dragController.registerBounds(target, coords.boundsInRoot())
@@ -191,6 +203,36 @@ fun DockBar(
                                         }
                                     )
                                 }
+                            }
+                            .pointerInput(item?.id, hasSwipeUp) {
+                                if (item is HomeItem.App && hasSwipeUp) {
+                                    var accY = 0f
+                                    var fired = false
+                                    detectVerticalDragGestures(
+                                        onDragStart = {
+                                            accY = 0f
+                                            fired = false
+                                        },
+                                        onVerticalDrag = { change, dragAmount ->
+                                            if (fired) return@detectVerticalDragGestures
+                                            accY += dragAmount
+                                            if (accY < -40f) {
+                                                change.consume()
+                                                fired = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onAppSwipeUp(item.app)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            accY = 0f
+                                            fired = false
+                                        },
+                                        onDragCancel = {
+                                            accY = 0f
+                                            fired = false
+                                        }
+                                    )
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -201,11 +243,22 @@ fun DockBar(
                                     }
                                 ) {
                                     when (item) {
-                                        is HomeItem.App -> AppIconImage(
-                                            app = item.app,
-                                            iconBitmap = icons[item.app.componentKey],
-                                            size = baseIconSize
-                                        )
+                                        is HomeItem.App -> Box(contentAlignment = Alignment.TopCenter) {
+                                            AppIconImage(
+                                                app = item.app,
+                                                iconBitmap = icons[item.app.componentKey],
+                                                size = baseIconSize
+                                            )
+                                            if (hasSwipeUp) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .offset(y = (-3).dp)
+                                                        .size(5.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MaterialTheme.colorScheme.primary)
+                                                )
+                                            }
+                                        }
                                         is HomeItem.Folder -> FolderPreviewIcon(
                                             apps = item.apps,
                                             icons = icons,

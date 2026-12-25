@@ -68,6 +68,7 @@ import com.example.ui.theme.LocalGlassTokens
 fun DashboardPage(
     dashboardData: DashboardData,
     deviceStatus: DeviceStatus,
+    compactMode: Boolean,
     isOrganizingNotes: Boolean,
     notesAiResult: AiNotesResult,
     onNoteChange: (String) -> Unit,
@@ -98,9 +99,12 @@ fun DashboardPage(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp, vertical = 8.dp)
+            .padding(
+                horizontal = if (compactMode) 12.dp else 18.dp,
+                vertical = if (compactMode) 4.dp else 8.dp
+            )
             .testTag("dashboard_page"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(if (compactMode) 8.dp else 12.dp)
     ) {
         // Compact Device Status Strip
         DeviceStatusStrip(
@@ -123,7 +127,7 @@ fun DashboardPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(if (compactMode) 12.dp else 16.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -256,7 +260,7 @@ fun DashboardPage(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp)
+                    .padding(if (compactMode) 12.dp else 16.dp)
             ) {
                 val doneCount = dashboardData.checklist.count { it.checked }
                 val totalCount = dashboardData.checklist.size

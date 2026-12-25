@@ -21,6 +21,7 @@ import com.example.model.AppShortcutInfo
 import com.example.model.AppShortcutMatch
 import com.example.model.BadgeStyle
 import com.example.model.DashboardData
+import com.example.model.DrawerSortOrder
 import com.example.model.DrawerTab
 import com.example.model.GestureAction
 import com.example.model.GridGeometry
@@ -32,6 +33,7 @@ import com.example.model.LauncherPage
 import com.example.model.LauncherSettings
 import com.example.model.ProfileStatus
 import com.example.model.QuickChecklistItem
+import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
 import com.example.model.WidgetPlacement
@@ -88,7 +90,10 @@ class LauncherRepository(
                     isFavorite = meta.isFavorite,
                     isHidden = meta.isHidden,
                     customIconPackPkg = meta.customIconPackPkg,
-                    customIconName = meta.customIconName
+                    customIconName = meta.customIconName,
+                    swipeUpComponentKey = meta.swipeUpComponentKey,
+                    launchCount = meta.launchCount,
+                    lastLaunchedAt = meta.lastLaunchedAt
                 )
             } else app
         }.sortedBy { it.displayLabel.lowercase() }
@@ -279,6 +284,14 @@ class LauncherRepository(
 
     suspend fun setHidden(componentKey: String, isHidden: Boolean) {
         dao.setHidden(componentKey, isHidden)
+    }
+
+    suspend fun setSwipeUpTarget(componentKey: String, targetComponentKey: String?) {
+        dao.setSwipeUpTarget(componentKey, targetComponentKey)
+    }
+
+    suspend fun recordAppLaunch(componentKey: String, timestamp: Long = System.currentTimeMillis()) {
+        dao.recordAppLaunch(componentKey, timestamp)
     }
 
     suspend fun createDrawerTab(title: String): Long {
@@ -645,6 +658,15 @@ class LauncherRepository(
     suspend fun setDesktopLocked(locked: Boolean) = settingsStore.updateDesktopLocked(locked)
     suspend fun setClock24h(is24h: Boolean) = settingsStore.updateClock24h(is24h)
     suspend fun setWallpaper(style: WallpaperStyle) = settingsStore.updateWallpaper(style)
+    suspend fun setCustomWallpaper(path: String?, version: Long) =
+        settingsStore.updateCustomWallpaper(path, version)
+    suspend fun setSearchBarPosition(position: SearchBarPosition) =
+        settingsStore.updateSearchBarPosition(position)
+    suspend fun setDrawerSortOrder(order: DrawerSortOrder) =
+        settingsStore.updateDrawerSortOrder(order)
+    suspend fun setCompactMode(enabled: Boolean) = settingsStore.updateCompactMode(enabled)
+    suspend fun setOnboardingCompleted(completed: Boolean) =
+        settingsStore.updateOnboardingCompleted(completed)
     suspend fun setBadgeStyle(style: BadgeStyle) = settingsStore.updateBadgeStyle(style)
     suspend fun setAutoFocusDrawerSearch(enabled: Boolean) = settingsStore.updateAutoFocusDrawerSearch(enabled)
     suspend fun setHiddenAppsBiometricLock(enabled: Boolean) = settingsStore.updateHiddenAppsBiometricLock(enabled)

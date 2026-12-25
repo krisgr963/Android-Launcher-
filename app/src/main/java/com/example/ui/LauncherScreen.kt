@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -25,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -44,6 +46,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import com.example.R
 import com.example.model.AppContextOrigin
 import com.example.model.DropTarget
@@ -52,6 +55,7 @@ import com.example.model.LauncherUiState
 import com.example.model.OfflineIntentMatch
 import com.example.model.OfflineIntentType
 import com.example.model.PendingWidgetSelection
+import com.example.model.SearchBarPosition
 import com.example.model.SystemCommandType
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
@@ -68,8 +72,12 @@ import com.example.ui.components.HomePageGrid
 import com.example.ui.components.IconPickerDialog
 import com.example.ui.components.PageControlsBar
 import com.example.ui.components.PageManagerDialog
+import com.example.ui.components.QuickSearchBarPill
 import com.example.ui.components.RenameAppDialog
+import com.example.ui.components.SearchResultsAndAiOverlay
 import com.example.ui.components.SettingsSheet
+import com.example.ui.components.SetupOnboardingOverlay
+import com.example.ui.components.SwipeUpPickerDialog
 import com.example.ui.components.TopHeaderAndSearch
 import com.example.ui.components.WidgetPickerSheet
 import com.example.ui.theme.resolveIsDarkTheme
@@ -82,6 +90,11 @@ import com.example.util.SystemGestures
 import com.example.util.WidgetHostManager
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+
+private enum class SearchBarAnchor {
+    TOP, BOTTOM
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -95,6 +108,8 @@ fun LauncherScreen(
     onImportBackup: () -> Unit,
     onOpenNotificationSettings: () -> Unit,
     onRequestContactsPermission: () -> Unit,
+    onPickCustomWallpaper: () -> Unit,
+    onClearCustomWallpaper: () -> Unit,
     viewModel: LauncherViewModel
 ) {
     val context = LocalContext.current
@@ -262,12 +277,62 @@ fun LauncherScreen(
         !uiState.isSettingsOpen &&
         !uiState.isWidgetPickerOpen &&
         !uiState.isHiddenAppsOpen &&
+        !uiState.isSetupFlowOpen &&
         uiState.openFolderId == null &&
         uiState.appContextMenu == null &&
         uiState.emptySpaceMenu == null &&
         uiState.iconPickerTarget == null &&
+        uiState.swipeUpPickerTarget == null &&
         !uiState.showUnlockDesktopPrompt &&
         uiState.searchQuery.isEmpty()
+
+    val searchPos = uiState.settings.searchBarPosition
+    val showTopSearch = searchPos == SearchBarPosition.TOP || searchPos == SearchBarPosition.BOTH
+    val showBottomSearch = searchPos == SearchBarPosition.BOTTOM || searchPos == SearchBarPosition.BOTH
+    var activeSearchAnchor by remember { mutableStateOf(SearchBarAnchor.TOP) }
+    val effectiveAnchor = when (searchPos) {
+        SearchBarPosition.TOP -> SearchBarAnchor.TOP
+        SearchBarPosition.BOTTOM -> SearchBarAnchor.BOTTOM
+        SearchBarPosition.BOTH -> activeSearchAnchor
+    }
+    val compactMode = uiState.settings.compactMode
+
+    val onLaunchTopSearchMatch: () -> Unit = {
+        val uSearch = uiState.universalSearch
+        when {
+            uSearch.isAiPrefixQuery && uSearch.offlineIntent != null -> {
+                executeOfflineIntent(uSearch.offlineIntent)
+            }
+            uSearch.isAiPrefixQuery && uSearch.strippedAiPrompt.isNotBlank() -> {
+                viewModel.askAi(uSearch.strippedAiPrompt)
+            }
+            uSearch.offlineIntent != null -> {
+                executeOfflineIntent(uSearch.offlineIntent)
+            }
+            else -> {
+                val launched = viewModel.launchTopSearchMatch()
+                if (!launched && uiState.searchQuery.isNotBlank()) {
+                    LauncherIntents.openWebSearch(context, uiState.searchQuery)
+                }
+            }
+        }
+    }
+
+    val onCopyAiAnswer: (String) -> Unit = { answer ->
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("ai_answer", answer))
+        Toast.makeText(context, aiAnswerCopiedMsg, Toast.LENGTH_SHORT).show()
+    }
+
+    val onCopyMathResult: (String) -> Unit = { value ->
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        clipboard?.setPrimaryClip(ClipData.newPlainText("math_result", value))
+        Toast.makeText(
+            context,
+            resources.getString(R.string.search_math_copied, value),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
 
     Box(
         modifier = Modifier
@@ -276,6 +341,8 @@ fun LauncherScreen(
     ) {
         LauncherWallpaperBackdrop(
             style = uiState.settings.wallpaper,
+            customWallpaperPath = uiState.settings.customWallpaperPath,
+            customWallpaperVersion = uiState.settings.customWallpaperVersion,
             darkMode = isDark,
             isAmoled = isAmoled
         )
@@ -326,52 +393,25 @@ fun LauncherScreen(
             ) {
                 TopHeaderAndSearch(
                     searchQuery = uiState.searchQuery,
-                    searchFocusSignal = uiState.searchFocusSignal,
+                    searchFocusSignal = if (effectiveAnchor == SearchBarAnchor.TOP) uiState.searchFocusSignal else 0,
+                    compactMode = compactMode,
+                    showSearchBar = showTopSearch,
+                    showAiAndResults = effectiveAnchor == SearchBarAnchor.TOP,
                     universalSearch = uiState.universalSearch,
                     aiResponseState = uiState.aiResponseState,
                     icons = icons,
                     isContactsPermissionGranted = uiState.isContactsPermissionGranted,
                     isDarkMode = isDark,
                     is24HourClock = uiState.settings.is24HourClock,
+                    onSearchFocused = { activeSearchAnchor = SearchBarAnchor.TOP },
                     onSearchQueryChange = viewModel::onSearchQueryChange,
                     onClearSearch = viewModel::clearSearch,
-                    onLaunchTopMatch = {
-                        val uSearch = uiState.universalSearch
-                        when {
-                            uSearch.isAiPrefixQuery && uSearch.offlineIntent != null -> {
-                                executeOfflineIntent(uSearch.offlineIntent)
-                            }
-                            uSearch.isAiPrefixQuery && uSearch.strippedAiPrompt.isNotBlank() -> {
-                                viewModel.askAi(uSearch.strippedAiPrompt)
-                            }
-                            uSearch.offlineIntent != null -> {
-                                executeOfflineIntent(uSearch.offlineIntent)
-                            }
-                            else -> {
-                                val launched = viewModel.launchTopSearchMatch()
-                                if (!launched && uiState.searchQuery.isNotBlank()) {
-                                    LauncherIntents.openWebSearch(context, uiState.searchQuery)
-                                }
-                            }
-                        }
-                    },
+                    onLaunchTopMatch = onLaunchTopSearchMatch,
                     onAskAi = viewModel::askAi,
-                    onCopyAiAnswer = { answer ->
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("ai_answer", answer))
-                        Toast.makeText(context, aiAnswerCopiedMsg, Toast.LENGTH_SHORT).show()
-                    },
+                    onCopyAiAnswer = onCopyAiAnswer,
                     onDismissAiAnswer = viewModel::dismissAiResponse,
                     onExecuteOfflineIntent = executeOfflineIntent,
-                    onCopyMathResult = { value ->
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(ClipData.newPlainText("math_result", value))
-                        Toast.makeText(
-                            context,
-                            resources.getString(R.string.search_math_copied, value),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    },
+                    onCopyMathResult = onCopyMathResult,
                     onExecuteCommand = executeSystemCommand,
                     onAppClick = viewModel::launchApp,
                     onShortcutClick = { sc ->
@@ -401,7 +441,7 @@ fun LauncherScreen(
                     onDateClick = { LauncherIntents.openCalendarApp(context) }
                 )
 
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(if (compactMode) 2.dp else 6.dp))
 
                 HorizontalPager(
                     state = pagerState,
@@ -417,6 +457,7 @@ fun LauncherScreen(
                         DashboardPage(
                             dashboardData = uiState.dashboardData,
                             deviceStatus = uiState.deviceStatus,
+                            compactMode = compactMode,
                             isOrganizingNotes = uiState.isOrganizingNotes,
                             notesAiResult = uiState.notesAiResult,
                             onNoteChange = viewModel::updateDashboardNote,
@@ -440,6 +481,7 @@ fun LauncherScreen(
                                 rows = uiState.settings.rows,
                                 showLabels = uiState.settings.showLabels,
                                 iconScale = uiState.settings.iconScale,
+                                compactMode = compactMode,
                                 desktopLocked = uiState.settings.desktopLocked,
                                 items = uiState.pageItems[page.id].orEmpty(),
                                 icons = icons,
@@ -450,6 +492,7 @@ fun LauncherScreen(
                                 onAppLongClick = { app, homeItem ->
                                     viewModel.openAppContextMenu(app, AppContextOrigin.HOME, homeItem = homeItem)
                                 },
+                                onAppSwipeUp = viewModel::launchSwipeUpShortcut,
                                 onFolderClick = viewModel::openFolder,
                                 onEmptySpaceLongPress = viewModel::openEmptySpaceMenu,
                                 onEmptySpaceDoubleTap = { runGestureAction(uiState.settings.doubleTapAction) },
@@ -479,17 +522,80 @@ fun LauncherScreen(
                     onOpenAppDrawer = { viewModel.setAppDrawerOpen(true) }
                 )
 
+                if (showBottomSearch) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                horizontal = if (compactMode) 12.dp else 16.dp,
+                                vertical = if (compactMode) 2.dp else 4.dp
+                            )
+                    ) {
+                        if (effectiveAnchor == SearchBarAnchor.BOTTOM) {
+                            SearchResultsAndAiOverlay(
+                                searchQuery = uiState.searchQuery,
+                                universalSearch = uiState.universalSearch,
+                                aiResponseState = uiState.aiResponseState,
+                                icons = icons,
+                                isContactsPermissionGranted = uiState.isContactsPermissionGranted,
+                                expandUpward = true,
+                                onAskAi = viewModel::askAi,
+                                onCopyAiAnswer = onCopyAiAnswer,
+                                onDismissAiAnswer = viewModel::dismissAiResponse,
+                                onExecuteOfflineIntent = executeOfflineIntent,
+                                onCopyMathResult = onCopyMathResult,
+                                onExecuteCommand = executeSystemCommand,
+                                onAppClick = viewModel::launchApp,
+                                onShortcutClick = { sc ->
+                                    viewModel.startShortcut(sc)
+                                    viewModel.clearSearch()
+                                },
+                                onFolderClick = { folderId ->
+                                    viewModel.clearSearch()
+                                    viewModel.openFolder(folderId)
+                                },
+                                onCallContact = { contact ->
+                                    viewModel.clearSearch()
+                                    LauncherIntents.dialPhoneNumber(context, contact.phoneNumber)
+                                },
+                                onSmsContact = { contact ->
+                                    viewModel.clearSearch()
+                                    LauncherIntents.sendSmsMessage(context, contact.phoneNumber)
+                                },
+                                onRequestContactsPermission = onRequestContactsPermission,
+                                onWebSearch = { q ->
+                                    LauncherIntents.openWebSearch(context, q)
+                                    viewModel.clearSearch()
+                                }
+                            )
+                        }
+                        QuickSearchBarPill(
+                            searchQuery = uiState.searchQuery,
+                            searchFocusSignal = if (effectiveAnchor == SearchBarAnchor.BOTTOM) uiState.searchFocusSignal else 0,
+                            compactMode = compactMode,
+                            inputTestTag = "bottom_search_input",
+                            clearTestTag = "bottom_clear_search_button",
+                            onFocused = { activeSearchAnchor = SearchBarAnchor.BOTTOM },
+                            onSearchQueryChange = viewModel::onSearchQueryChange,
+                            onClearSearch = viewModel::clearSearch,
+                            onLaunchTopMatch = onLaunchTopSearchMatch
+                        )
+                    }
+                }
+
                 DockBar(
                     dockSize = uiState.settings.dockSize,
                     dockItems = uiState.dockItems,
                     icons = icons,
                     iconScale = uiState.settings.iconScale,
+                    compactMode = compactMode,
                     desktopLocked = uiState.settings.desktopLocked,
                     dragController = dragController,
                     onAppClick = viewModel::launchApp,
                     onAppLongClick = { app, homeItem ->
                         viewModel.openAppContextMenu(app, AppContextOrigin.DOCK, homeItem = homeItem)
                     },
+                    onAppSwipeUp = viewModel::launchSwipeUpShortcut,
                     onFolderClick = viewModel::openFolder,
                     onDropComplete = { src, target ->
                         viewModel.handleDrop(src, target, defaultFolderTitle)
@@ -514,12 +620,15 @@ fun LauncherScreen(
             drawerTabs = uiState.drawerTabs,
             profileStatus = uiState.profileStatus,
             columns = uiState.settings.drawerColumns,
+            sortOrder = uiState.settings.drawerSortOrder,
+            compactMode = compactMode,
             autoFocusSearch = uiState.settings.autoFocusDrawerSearch,
             onDismiss = { viewModel.setAppDrawerOpen(false) },
             onAppClick = viewModel::launchApp,
             onAppLongClick = { app ->
                 viewModel.openAppContextMenu(app, AppContextOrigin.DRAWER)
             },
+            onSortOrderChange = viewModel::setDrawerSortOrder,
             onOpenHiddenApps = openHiddenAppsWithAuth,
             onCreateTab = viewModel::createDrawerTab,
             onDeleteTab = viewModel::deleteDrawerTab,
@@ -616,10 +725,16 @@ fun LauncherScreen(
 
         val ctxMenu = uiState.appContextMenu
         if (ctxMenu != null) {
+            val assignedSwipeUpLabel = remember(ctxMenu.app.swipeUpComponentKey, uiState.installedApps) {
+                val targetKey = ctxMenu.app.swipeUpComponentKey
+                if (targetKey.isNullOrBlank()) null
+                else uiState.installedApps.firstOrNull { it.componentKey == targetKey }?.displayLabel
+            }
             AppContextMenuDialog(
                 state = ctxMenu,
                 icons = icons,
                 drawerTabs = uiState.drawerTabs,
+                assignedSwipeUpLabel = assignedSwipeUpLabel,
                 loadShortcuts = viewModel::getShortcuts,
                 onDismiss = viewModel::dismissAppContextMenu,
                 onShortcutClick = viewModel::startShortcut,
@@ -638,6 +753,7 @@ fun LauncherScreen(
                     ctxMenu.homeItem?.let { item -> viewModel.removeHomeItem(item) }
                     viewModel.dismissAppContextMenu()
                 },
+                onConfigureSwipeUp = { viewModel.openSwipeUpPicker(ctxMenu.app) },
                 onToggleFavorite = { viewModel.toggleFavorite(ctxMenu.app) },
                 onToggleTab = { tabId -> viewModel.toggleAppInDrawerTab(tabId, ctxMenu.app.componentKey) },
                 onRename = { viewModel.openRenameDialog(ctxMenu.app) },
@@ -680,6 +796,17 @@ fun LauncherScreen(
             )
         }
 
+        val swipeUpApp = uiState.swipeUpPickerTarget
+        if (swipeUpApp != null) {
+            SwipeUpPickerDialog(
+                sourceApp = swipeUpApp,
+                allApps = uiState.installedApps,
+                icons = icons,
+                onSelectTarget = { targetKey -> viewModel.saveSwipeUpTarget(swipeUpApp, targetKey) },
+                onDismiss = viewModel::dismissSwipeUpPicker
+            )
+        }
+
         if (uiState.showUnlockDesktopPrompt) {
             AlertDialog(
                 onDismissRequest = viewModel::dismissUnlockDesktopPrompt,
@@ -717,6 +844,10 @@ fun LauncherScreen(
                 onGlassOpacityChange = viewModel::setGlassOpacity,
                 onDesktopLockedChange = viewModel::setDesktopLocked,
                 onWallpaperChange = viewModel::setWallpaper,
+                onPickCustomWallpaper = onPickCustomWallpaper,
+                onClearCustomWallpaper = onClearCustomWallpaper,
+                onCompactModeChange = viewModel::setCompactMode,
+                onSearchPositionChange = viewModel::setSearchBarPosition,
                 onColumnsChange = viewModel::setColumns,
                 onRowsChange = viewModel::setRows,
                 onDrawerColumnsChange = viewModel::setDrawerColumns,
@@ -738,6 +869,7 @@ fun LauncherScreen(
                 onDoubleTapActionChange = viewModel::setDoubleTapAction,
                 onOpenHiddenApps = openHiddenAppsWithAuth,
                 onOpenPageManager = { viewModel.setPageManagerOpen(true) },
+                onOpenSetupFlow = viewModel::openSetupFlow,
                 onSetDefaultLauncher = { LauncherIntents.openHomeSettings(context) },
                 onExportBackup = onExportBackup,
                 onImportBackup = onImportBackup,
@@ -751,18 +883,81 @@ fun LauncherScreen(
                 onResetLayout = viewModel::resetLayout
             )
         }
+
+        if (uiState.isSetupFlowOpen) {
+            SetupOnboardingOverlay(
+                settings = uiState.settings,
+                isNotificationAccessGranted = uiState.isNotificationAccessGranted,
+                onThemeModeChange = viewModel::setThemeMode,
+                onCompactModeChange = viewModel::setCompactMode,
+                onWallpaperChange = viewModel::setWallpaper,
+                onPickCustomWallpaper = onPickCustomWallpaper,
+                onColumnsChange = viewModel::setColumns,
+                onRowsChange = viewModel::setRows,
+                onSearchPositionChange = viewModel::setSearchBarPosition,
+                onSetDefaultLauncher = { LauncherIntents.openHomeSettings(context) },
+                onOpenNotificationSettings = onOpenNotificationSettings,
+                onFinish = viewModel::completeSetupFlow
+            )
+        }
     }
 }
 
 @Composable
 private fun LauncherWallpaperBackdrop(
     style: WallpaperStyle,
+    customWallpaperPath: String?,
+    customWallpaperVersion: Long,
     darkMode: Boolean,
     isAmoled: Boolean
 ) {
+    val context = LocalContext.current
     val isPreview = LocalInspectionMode.current
 
-    when (style) {
+    val effectiveStyle = if (
+        style == WallpaperStyle.CUSTOM &&
+        (customWallpaperPath.isNullOrBlank() || !File(customWallpaperPath).exists())
+    ) {
+        WallpaperStyle.OBSIDIAN
+    } else {
+        style
+    }
+
+    when (effectiveStyle) {
+        WallpaperStyle.CUSTOM -> {
+            val file = remember(customWallpaperPath, customWallpaperVersion) {
+                customWallpaperPath?.let { File(it) }
+            }
+            val request = remember(file, customWallpaperVersion) {
+                file?.let {
+                    ImageRequest.Builder(context)
+                        .data(it)
+                        .memoryCacheKey("custom_wp_$customWallpaperVersion")
+                        .diskCacheKey("custom_wp_$customWallpaperVersion")
+                        .crossfade(true)
+                        .build()
+                }
+            }
+            Box(modifier = Modifier.fillMaxSize()) {
+                AsyncImage(
+                    model = request,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            when {
+                                isAmoled -> Color.Black.copy(alpha = 0.56f)
+                                darkMode -> Color.Black.copy(alpha = 0.30f)
+                                else -> Color.White.copy(alpha = 0.16f)
+                            }
+                        )
+                )
+            }
+        }
         WallpaperStyle.OBSIDIAN -> {
             val resId = R.drawable.img_wallpaper_obsidian_1798171758582
             val previewPainter = if (isPreview) painterResource(resId) else null

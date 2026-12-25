@@ -7,6 +7,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.model.AccentStyle
@@ -14,10 +15,12 @@ import com.example.model.AiConfig
 import com.example.model.AiProviderType
 import com.example.model.BadgeStyle
 import com.example.model.DashboardData
+import com.example.model.DrawerSortOrder
 import com.example.model.GestureAction
 import com.example.model.IconShapeStyle
 import com.example.model.LauncherSettings
 import com.example.model.QuickChecklistItem
+import com.example.model.SearchBarPosition
 import com.example.model.ThemeMode
 import com.example.model.WallpaperStyle
 import kotlinx.coroutines.flow.Flow
@@ -62,6 +65,12 @@ class LauncherSettingsDataStore(private val context: Context) {
         val AI_GEMINI_MODEL = stringPreferencesKey("ai_gemini_model")
         val AI_OPENAI_BASE_URL = stringPreferencesKey("ai_openai_base_url")
         val AI_OPENAI_MODEL = stringPreferencesKey("ai_openai_model")
+        val CUSTOM_WALLPAPER_PATH = stringPreferencesKey("custom_wallpaper_path")
+        val CUSTOM_WALLPAPER_VERSION = longPreferencesKey("custom_wallpaper_version")
+        val SEARCH_BAR_POSITION = stringPreferencesKey("search_bar_position")
+        val DRAWER_SORT_ORDER = stringPreferencesKey("drawer_sort_order")
+        val COMPACT_MODE = booleanPreferencesKey("compact_mode")
+        val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
     }
 
     val aiSettings: Flow<AiConfig> = context.launcherSettingsDataStore.data.map { prefs ->
@@ -111,7 +120,13 @@ class LauncherSettingsDataStore(private val context: Context) {
             dashboardEnabled = prefs[Keys.DASHBOARD_ENABLED] ?: true,
             swipeUpAction = parseEnum(prefs[Keys.SWIPE_UP_ACTION], GestureAction.APP_DRAWER),
             swipeDownAction = parseEnum(prefs[Keys.SWIPE_DOWN_ACTION], GestureAction.NOTIFICATION_SHADE),
-            doubleTapAction = parseEnum(prefs[Keys.DOUBLE_TAP_ACTION], GestureAction.SEARCH)
+            doubleTapAction = parseEnum(prefs[Keys.DOUBLE_TAP_ACTION], GestureAction.SEARCH),
+            customWallpaperPath = prefs[Keys.CUSTOM_WALLPAPER_PATH]?.takeIf { it.isNotBlank() },
+            customWallpaperVersion = prefs[Keys.CUSTOM_WALLPAPER_VERSION] ?: 0L,
+            searchBarPosition = parseEnum(prefs[Keys.SEARCH_BAR_POSITION], SearchBarPosition.BOTH),
+            drawerSortOrder = parseEnum(prefs[Keys.DRAWER_SORT_ORDER], DrawerSortOrder.ALPHABETICAL),
+            compactMode = prefs[Keys.COMPACT_MODE] ?: true,
+            onboardingCompleted = prefs[Keys.ONBOARDING_COMPLETED] ?: false
         )
     }
 
@@ -262,6 +277,35 @@ class LauncherSettingsDataStore(private val context: Context) {
         context.launcherSettingsDataStore.edit { it[Keys.DOUBLE_TAP_ACTION] = action.name }
     }
 
+    suspend fun updateCustomWallpaper(path: String?, version: Long) {
+        context.launcherSettingsDataStore.edit { prefs ->
+            if (path.isNullOrBlank()) {
+                prefs.remove(Keys.CUSTOM_WALLPAPER_PATH)
+                prefs[Keys.CUSTOM_WALLPAPER_VERSION] = version
+            } else {
+                prefs[Keys.CUSTOM_WALLPAPER_PATH] = path
+                prefs[Keys.CUSTOM_WALLPAPER_VERSION] = version
+                prefs[Keys.WALLPAPER] = WallpaperStyle.CUSTOM.name
+            }
+        }
+    }
+
+    suspend fun updateSearchBarPosition(position: SearchBarPosition) {
+        context.launcherSettingsDataStore.edit { it[Keys.SEARCH_BAR_POSITION] = position.name }
+    }
+
+    suspend fun updateDrawerSortOrder(order: DrawerSortOrder) {
+        context.launcherSettingsDataStore.edit { it[Keys.DRAWER_SORT_ORDER] = order.name }
+    }
+
+    suspend fun updateCompactMode(enabled: Boolean) {
+        context.launcherSettingsDataStore.edit { it[Keys.COMPACT_MODE] = enabled }
+    }
+
+    suspend fun updateOnboardingCompleted(completed: Boolean) {
+        context.launcherSettingsDataStore.edit { it[Keys.ONBOARDING_COMPLETED] = completed }
+    }
+
     suspend fun updateAiProvider(provider: AiProviderType) {
         context.launcherSettingsDataStore.edit { it[Keys.AI_PROVIDER] = provider.name }
     }
@@ -310,6 +354,9 @@ class LauncherSettingsDataStore(private val context: Context) {
             prefs[Keys.SWIPE_UP_ACTION] = settings.swipeUpAction.name
             prefs[Keys.SWIPE_DOWN_ACTION] = settings.swipeDownAction.name
             prefs[Keys.DOUBLE_TAP_ACTION] = settings.doubleTapAction.name
+            prefs[Keys.SEARCH_BAR_POSITION] = settings.searchBarPosition.name
+            prefs[Keys.DRAWER_SORT_ORDER] = settings.drawerSortOrder.name
+            prefs[Keys.COMPACT_MODE] = settings.compactMode
         }
     }
 }
